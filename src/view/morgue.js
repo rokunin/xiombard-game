@@ -10,6 +10,7 @@ import { MORGUE, OUTFITS, RITES, morgueBoxes, TRAPS, FENCE_SECTIONS, FENCE_HP, f
 import { drawCharm } from './models/charms.js';
 import { buildClerk } from './clerks.js';
 import { buildShafts } from './shafts.js';
+import { buildBandit } from './bandit.js';
 
 // The morgue and what the night does to the yard.
 // The morgue's walls, floor and furniture go into the yard's static Batch (no draw calls of their own). The roof is
@@ -40,11 +41,9 @@ export function buildMorgue(scene, batch) {
   w(G.box, MAT.board, M([dc, 2.25, Mg.z0], [0, 0, 0.03], [dw + 0.3, 0.16, 0.32]), 0.014);
   w(G.sph, MAT.skull2, M([dc, 2.45, Mg.z0 - 0.18], [0, Math.PI, 0], [0.13, 0.14, 0.07]), 0.012);
   w(G.box, MAT.stone, M([dc, 0.06, Mg.z0 - 0.45], [0, 0.03, 0], [dw, 0.12, 0.6]), 0.016);
-  // hatch frame, sill and a little awning over it
-  const hc = (Mg.hatch[0] + Mg.hatch[1]) / 2, hw = Mg.hatch[1] - Mg.hatch[0];
-  for (const x of Mg.hatch) w(G.box, MAT.board, M([x, 1.45, Mg.z1], [0, 0, 0], [0.12, 1.2, 0.3]), 0.014);
-  w(G.box, MAT.boardLight, M([hc, Mg.hatchSill, Mg.z1], [0, 0, 0], [hw + 0.2, 0.08, 0.5]), 0.014);
-  w(G.box, MAT.shingle, M([hc, 2.2, Mg.z1 + 0.5], [0.45, 0, 0], [hw + 0.6, 0.06, 1.0]), 0.014);
+  // the slot machine where the loading hatch was (view/bandit.js): its cabinet goes into this batch
+  const hc = Mg.bandit.x;
+  const bandit = buildBandit(scene, w);
   // warm windows
   const glass = spec(PAL.amber, { pat: P.window, p1: 0.33, p2: 0.33 });
   // a window on both faces of a wall: (x, z) on the wall's center line, (nx, nz) its outward normal
@@ -261,10 +260,10 @@ export function buildMorgue(scene, batch) {
   });
   const signAt = (i, wm, m) => quad(0, i * 128, CW, 128, wm, wm / 4, m);
   signAt(0, 1.68, M([dc, 2.68, Mg.z0 - 0.2], [0, Math.PI, 0.04]));
-  signAt(1, 2.1, M([hc, 2.5, Mg.z1 + 0.2], [0, 0, 0.04]));
+  signAt(1, 2.1, M([hc, 2.58, Mg.z1 + 0.2], [0, 0, 0.04]));
   // inside: on the north wall over the stations (facing into the hall), the workshop's over its doorway
   const north = (x, tilt) => M([x, 2.45, Mg.z1 - 0.2], [0, Math.PI, tilt]);
-  signAt(2, 1.2, north(Mg.table.x, 0.03));
+  signAt(2, 1.2, M([Mg.table.x, 2.6, Mg.z1 - 0.2], [0, Math.PI, 0.03])); // over the slot machine's head
   signAt(3, 1.2, north(Mg.desk.x, -0.04));
   signAt(4, 1.2, north(Mg.dress.x + 1.25, 0.05));
   signAt(5, 1.3, M([Mg.x0 + 0.2, 2.65, sdc], [0, Math.PI / 2, -0.03]));
@@ -374,7 +373,7 @@ export function buildMorgue(scene, batch) {
     };
     chalk("TODAY'S JOBS", 330, 82, 64, '#f2e6a0');
     g.strokeStyle = 'rgba(242,230,160,0.7)'; g.lineWidth = 4; g.beginPath(); g.moveTo(320, 98); g.lineTo(720, 94); g.stroke();
-    [['1.', 'Take them in at the hatch'], ['2.', 'Register  ·  Dress  ·  Bless'], ['3.', 'Build a coffin (workbench by the shed)'],
+    [['1.', 'Spin them in at the machine'], ['2.', 'Register  ·  Dress  ·  Bless'], ['3.', 'Build a coffin (workbench by the shed)'],
       ['4.', 'Into the coffin  ·  lid  ·  nails'], ['5.', 'Dig  ·  Bury  ·  Light the candles']]
       .forEach(([n, t], i) => { chalk(n, 70, 170 + i * 76, 44, '#f6b8b8'); chalk(t, 130, 170 + i * 76, 44); });
     chalk('Guard the gates at night!', 540, 535, 34, '#bfe6ff');
@@ -400,8 +399,8 @@ export function buildMorgue(scene, batch) {
   scene.add(cap);
   const plate = new THREE.PlaneGeometry(0.5, 0.5);
   const counters = [
-    M([hc + 1.35, 2.5, Mg.z1 + 0.2], [0, 0, -0.05]),               // outside, right of DELIVERIES
-    M([Mg.table.x + 0.95, 2.45, Mg.z1 - 0.2], [0, Math.PI, 0.05]),   // inside, right of INTAKE
+    M([hc + 1.35, 2.58, Mg.z1 + 0.2], [0, 0, -0.05]),              // outside, right of DELIVERIES
+    M([Mg.table.x + 0.95, 2.55, Mg.z1 - 0.2], [0, Math.PI, 0.05]),   // inside, right of INTAKE
   ].map((m) => { const c = new THREE.Mesh(plate, countMat); c.applyMatrix4(m); c.name = 'hatch-counter'; scene.add(c); return c; });
   let shown = null;
   const shafts = buildShafts(scene); // the sun's and the moon's beams in the hall's air
@@ -410,6 +409,7 @@ export function buildMorgue(scene, batch) {
     roof,
     setDay(k) {
       shafts.setDay(k);
+      bandit.setDay(k);
       glow.mesh.visible = lampsOn(k) > 0;
       if (LIGHTING_C) for (let i = 0; i < glow.count; i++) glow.set(i, day3(0.75, 0.75, 0.40, k), day3(1, 1, 0.65, k));
       textMat.color.setScalar(0.5 + 0.5 * k); // the paper is not a lamp: dimmer at night
@@ -423,6 +423,7 @@ export function buildMorgue(scene, batch) {
       if (text !== shown) { shown = text; paintCount(text); }
     },
     counters,
+    setSlot(slot) { bandit.set(slot); }, // the slot machine: [spin count, SLOT index, seconds since the lever]
     setNoDelivery(on) { cap.material = on ? capOn : capOff; cap.position.z = capZ + (on ? 0.05 : 0); },
     // from the host's state: win = { lost: [0 shut | 1 bell rung | 2 open | 3 night, clerk 0 waiting | 1 pleased | 2 cross,
     // seconds to go], police: [...] }
@@ -442,6 +443,7 @@ export function buildMorgue(scene, batch) {
     // counter, the portal swirls
     updateWindows(dt, time) {
       shafts.update(time);
+      bandit.update(dt, time);
       for (const w of windows) {
         w.open += ((w.state === 2 ? 1 : 0) - w.open) * Math.min(1, dt * 3);
         const rattle = w.state === 1 ? Math.sin(time * 40) * 0.006 : 0;

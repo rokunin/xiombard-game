@@ -222,7 +222,7 @@ export function buildWorld(scene) {
     groundMat,
     morgue,
     gates,
-    setYard: (st) => { damage.set(st); gates.set(st); morgue.setWaiting(st.bed ? st.bed.length : 0, !!(st.truck && st.truck[1])); morgue.setNoDelivery(!!st.nodel); morgue.setWindows(st.win); }, // traps, fence, the hatch sign
+    setYard: (st) => { damage.set(st); gates.set(st); morgue.setWaiting(st.bed ? st.bed.length : 0, !!(st.truck && st.truck[1])); morgue.setNoDelivery(!!st.nodel); morgue.setWindows(st.win); morgue.setSlot(st.slot); }, // traps, fence, the hatch sign
     setDay(k) {
       lamps = lampsOn(k);
       glow.mesh.visible = lamps > 0;

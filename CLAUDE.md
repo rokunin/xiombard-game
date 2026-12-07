@@ -4,9 +4,10 @@ Read this before changing anything. It records the decisions the team has alread
 
 ## What this is
 **GraveQuota** (formerly XIOMBARD: Night Shift) — a co-op ragdoll gravedigging game ("friendslop") with a day/night cycle.
-By day a closed hearse parks at the morgue's hatch (a plate by the hatch counts the bodies still aboard; they are not
-drawn). The morgue is a long office with work stations, and the laying-to-rest chain runs through them: take the body
-in at the hatch onto the intake table (E, only onto a clear table) → its **delivery note** comes with it: a physical
+By day a closed hearse parks behind the morgue's north wall (a plate by the intake counts the deliveries still aboard;
+they are not drawn). The morgue is a long office with work stations, and the laying-to-rest chain runs through them: pull
+the **slot machine**'s lever at intake (E, only onto a clear table; see below) → a body drops onto the intake table and
+its **delivery note** comes with it: a physical
 card (`note` entity) with the name, the outfit, the charm for the blessing and the candles; pick it up to read it, carry
 it, put it anywhere → lay the body on the registry desk, E offers four names that look alike (`similarNames` in
 `rng.js`: 1-4 or a tap; hold F to write it again) and the one picked goes on a **toe tag** at the right foot (a sprite with
@@ -22,7 +23,7 @@ the morgue's west wall, `MORGUE.workshopDoor`, the bench under a lean-to outside
 lid (F) → optionally nail it shut (F, 4 nails, a hammer blow per nail; the digger holds a hammer instead of the shovel
 while nailing or repairing) → carry it out the south door to a dug grave → fill it → E
 at the headstone: **candles** (step by step: the color, then how many, each by wheel and E; `CANDLES`).
-**Morgue layout (decided 2026-11-26):** the hatch and intake table are at the east end, the stock table at the other end
+**Morgue layout (decided 2026-11-26):** intake (now the slot machine and its table) is at the east end, the stock table at the other end
 of the chain by the south door: about 8-10 s of walking with a body, so a crew splits the stations and throws bodies on
 (a thrown body is caught by a friend with free hands, or laid out by a free table or an open coffin it lands on:
 `throwCatch`).
@@ -39,11 +40,26 @@ shovel, or digs while you stand at a plot to dig or fill (on a touch screen GRAB
 digger in its arc off their feet, friends too (`landWhack`). Anything thrown that hits someone knocks a digger off their
 feet (a thrown body is caught instead) and stuns a zombie or a crocodile for a few seconds — stars over the head —
 without hurting it (`checkThrown`).
-**Odd deliveries** (`ODDITIES`, entity kind `item`): now and then the hearse brings a bag of gold, a bag of suspicious
-white powder, a dead crocodile or a live one instead of a body. Each belongs at one of two windows in the office end of
+**The slot machine (decided 2026-12-08, built piece by piece):** the loading hatch is gone; a "coffin slot machine"
+(`view/bandit.js`: a coffin of dark planks and black iron on end against the north wall, three reels behind a window
+ringed with bulbs, a brass coin plate, a lever with a skull knob, a chute at its foot) stands in its place, the hearse
+feeding it from behind. Every delivery of the day is a spin: E at intake pulls the lever (`spin`), the reels always stop
+on three of a kind, and `TUNING.slotSpin` (2.4 s) later that delivery drops out of the chute onto the intake table
+(`updateSlot`). The symbols are `SLOT` in `layout.js` (wire format: body, water ghost, fire ghost, live crocodile,
+dead crocodile, white powder, chest, bag of gold), the odds `TUNING.slotWeights`; the hearse still carries the day's
+load as bodies, and a spin that comes up odd puts that thing on the table in a body's place. A symbol whose delivery is
+not built yet never comes up (`slotReady`): built so far the body and the four odd things below. To come, one piece at
+a time with a playtest after each: the water ghost (the floor slippery until it is beaten with the mop), the fire
+ghost (a station on fire until put out with the extinguisher; mop and extinguisher on hooks, one each), chests and
+mimics (they look alike), cocaine buried in a coffin (dug up as coins after the night; a police ghost may come for it)
+and the dead crocodile's grave (a d20 for a guard crocodile at a gate for one night). Every delivery counts toward the
+day: laid to rest, handed in at a window or buried quietly (`payQuota`, `outstanding`). `node tests/slot.mjs` checks
+the odds, the spin and the quota in the sim (~15 s).
+**Odd deliveries** (`ODDITIES`, entity kind `item`): the slot machine now and then pays out a bag of gold, a bag of
+suspicious white powder, a dead crocodile or a live one instead of a body. Each belongs at one of two windows in the office end of
 the morgue (`MORGUE.windows`: Lost & Found, Police!). The windows are shut: E at the counter rings the bell, the clerk
 comes in 6 s, the shutter rolls up on a swirling "portal" into their office (`portalMaterial`) and the clerk beams at
-the right thing (+2) or gets cross and pushes the wrong one back out. The clerks are crew-style characters dressed for
+the right thing (+2 and the cash in `TUNING.handInPay`) or gets cross and pushes the wrong one back out. The clerks are crew-style characters dressed for
 the job (`view/clerks.js`: the police in a navy peaked cap with a gold badge, Lost & Found in a felt hat, patched all
 over). A card beside each window counts down (opens in / closes in) or says ring the bell / closed till dawn: the
 windows do not work at night. A live crocodile must be knocked out
@@ -58,10 +74,10 @@ state), wherever you are. **A blessing can be redone:** with a blessed body on t
 **The loop (decided 2026-11-26, the "Coffin Crew" spec, iteration 1):** the day presses with time, the night matters, and
 the run can be lost. Every number is in `src/shared/tuning.js` (`TUNING`): change it there, not where it is used.
 - **Bodies:** the hearse comes once a day with day + players - 1 bodies (bots do not count, `crewSize`); only what the
-  coach (6) cannot hold comes on a second trip. What is still aboard at nightfall the driver dumps on the verge by the
-  hatch, with their notes (`dumpCargo`), and it gets up with the rest: leaving them aboard dodges nothing. The
-  task list shows "Buried X of Y" (Y counted live: `dayTotal`); burying all of them pays $15 (`payQuota`, the reward
-  card). The NO DELIVERY button keeps today's hearse away; its load comes tomorrow.
+  coach (6) cannot hold comes on a second trip. Each one is a spin of the slot machine. What is still aboard at
+  nightfall the driver dumps on the verge by the morgue, as bodies with their notes (`dumpCargo`), and it gets up with
+  the rest: leaving them aboard dodges nothing. The task list shows "Buried X of Y" (Y counted live: `dayTotal`; every
+  delivery counts, odd things too); dealing with all of them pays $15 (`payQuota`, the reward card). The NO DELIVERY button keeps today's hearse away; its load comes tomorrow.
 - **Day length** 2:30 + 1:30 per day, at most 8:00; the night 1:20. A minute before sunset: the sky reddens toward dusk,
   the timer blinks (a heartbeat through the last 15 s, quickening to sunset), "One minute to sunset!", "Body outside the fence!" if one is, and graves with a
   mistake in them glow green.
@@ -154,8 +170,8 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 - `src/view/models.js` — every mesh model built from primitives in code (coffins, truck, headstones, trees, the shovel).
   The truck is a covered hearse (`models/truck.js`): the old pickup's cab in front of a closed coach with curtained oval
   windows, a railed roof, two rear doors (rig 5 and 6 in `paint-props.js`, kept shut) and a side door toward the morgue
-  (rig 7) that slides back along the coach while it waits at the hatch, opening a dark doorway behind the hatch.
-  The coach's sides and roof are colliders in `TRUCK.boxes`; the load rides inside and leaves only through the hatch.
+  (rig 7) that slides back along the coach while it waits behind the slot machine, opening a dark doorway onto its back.
+  The coach's sides and roof are colliders in `TRUCK.boxes`; the load rides inside and leaves only through the machine.
 - New models follow one routine: screenshot the current one from fixed cameras (`view.debugCam`), turn the shots into
   concept art (front, side, rear, top and three-quarter views) with an image model, then build it in code from the sheet.
   Concept art stays outside the repo.
@@ -165,7 +181,7 @@ Live: https://gitgeekalban.github.io/xiombard-game/
   smoothed camera and smears).
 - The jobs board: a green school chalkboard on the morgue's south wall beside the door, the day's jobs in chalk
   (drawn into a canvas in `view/morgue.js`).
-- `src/view/shafts.js` — light shafts in the hall: additive beams from the panes, the door and the hatch (sun by day, moon by night).
+- `src/view/shafts.js` — light shafts in the hall: additive beams from the panes and the door (sun by day, moon by night).
 - `src/view/morgue.js` — the morgue (walls, stations, the stockroom door and the office furniture go into the yard's static batch, the roof is its own mesh so it can hide for a third-person camera indoors, all signs are one canvas; the layout itself is `MORGUE` in `shared/layout.js`) and what the night does to the yard: bear traps (three instanced meshes) and fence sections that lean and fall.
 - `src/view/gates.js` — the two road gates: plank leaves that swing open by day and shut at night, one painted mesh per look (intact, cracked, skewed; broken ones lie in the road) and a fresh board per repair.
 - `src/shared/tuning.js` — every number of the loop (gates, supplies, day and night lengths, zombie waves, co-op speeds, plots), for playtests.
@@ -235,7 +251,7 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 - The coffin's inner width must stay wider than the widest belly `corpses.js` can generate (0.74 m today), or bodies cannot lie in it.
 - Assists are deliberate: a body dropped at an open coffin is laid inside; a coffin dropped by a dug grave is aligned and falls in.
 - **Closing a lid turns the passenger into data** (`coffin.passenger`): the ragdoll is removed and the coffin weighs for both. `coffinContents()` is null for a closed coffin; burial reads the passenger. A dug-up grave gives the body back as it was buried (`plot.who`).
-- Bodies cannot be grabbed off the hearse: its cage stays solid and the grab button at the hatch (`morgueKey`) puts the next one on the intake table — only when that table is clear; with a body lying there the same button picks it up. Each station action (hatch, name tag, opening the outfit choice) takes one press; the next press picks the body up.
+- Bodies cannot be grabbed off the hearse: its cage stays solid and the grab button at the slot machine (`morgueKey`) spins for the next delivery onto the intake table — only when that table is clear (`tableClear`: no body, no odd thing); with a body lying there the same button picks it up. Each station action (a spin, name tag, opening the outfit choice) takes one press; the next press picks the body up.
 - The fence is not a static collider: each of `FENCE_SECTIONS` has its own bodies in `sim.fence`, removed when the section breaks and built again on repair.
 - `afterStep` clamps prop speeds as a safety net against solver blow-ups.
 - Anything on its feet at night has a walker in `e.z` (a steered capsule + a pose). A risen corpse keeps its ragdoll bodies as kinematic ghosts that follow the pose, so `e.bodies[...]` stays valid everywhere; a whack turns them dynamic again.

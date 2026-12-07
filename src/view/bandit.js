@@ -1,0 +1,282 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MAT, G, M } from './models/environment.js';
+import { spec, P } from '../shaders/paint-env.js';
+import { toon } from '../shaders/toon.js';
+import { part } from './models/common.js';
+import { PAL } from './palette.js';
+import { MORGUE, SLOT } from '../shared/layout.js';
+import { TUNING } from '../shared/tuning.js';
+
+// The slot machine at intake (decided 2026-12-08, the "coffin slot machine" concept): a coffin of dark planks and
+// black iron standing on end against the north wall where the loading hatch was, the hearse feeding it from behind.
+// Three reels behind a window ringed with bulbs, a brass coin plate, a lever with a skull knob on its right side, and
+// a chute at its foot that drops the delivery onto the intake table. The cabinet, its iron and its back on the road
+// side go into the yard's static batch; the reels, the lever, the bulbs and the chute's flap move and are meshes of
+// their own. The reels' pictures (SLOT) are drawn into one canvas at runtime.
+
+const STOPS = [0.55, 0.75, 0.95]; // when each reel stops, as a share of TUNING.slotSpin (audio.js 'reels' matches)
+const N = SLOT.length, CELL = 128, TAU = Math.PI * 2;
+
+// --- the pictures on the reels: one 128 x 128 cell per symbol, the first at the bottom of the canvas ---
+function drawSymbols() {
+  const c = document.createElement('canvas');
+  c.width = CELL; c.height = CELL * N;
+  const g = c.getContext('2d');
+  const eye = (x, y, r, dead = false) => {
+    if (dead) {
+      g.strokeStyle = '#1a1020'; g.lineWidth = 4; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke();
+      return;
+    }
+    g.fillStyle = '#fff8ea'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    g.fillStyle = '#1a1020'; g.beginPath(); g.arc(x + r * 0.2, y + r * 0.15, r * 0.5, 0, TAU); g.fill();
+  };
+  const ink = (w = 4) => { g.strokeStyle = '#1a1020'; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); };
+  const sack = (x, y, col) => { // a tied sack: round belly, a neck and a frill
+    g.fillStyle = col;
+    g.beginPath(); g.moveTo(x - 12, y - 22);
+    g.bezierCurveTo(x - 40, y - 10, x - 42, y + 34, x, y + 36);
+    g.bezierCurveTo(x + 42, y + 34, x + 40, y - 10, x + 12, y - 22); g.closePath(); g.fill(); ink();
+    g.beginPath(); g.moveTo(x - 12, y - 22); g.lineTo(x - 20, y - 36); g.lineTo(x - 6, y - 30); g.lineTo(x, y - 38); g.lineTo(x + 6, y - 30);
+    g.lineTo(x + 20, y - 36); g.lineTo(x + 12, y - 22); g.closePath(); g.fill(); ink();
+    g.strokeStyle = '#7a4a2a'; g.lineWidth = 4; g.beginPath(); g.moveTo(x - 13, y - 22); g.lineTo(x + 13, y - 22); g.stroke();
+  };
+  const croc = (x, y, dead) => { // a crocodile's head in profile, snout to the right
+    g.fillStyle = dead ? '#7f9a5a' : '#4f9a48';
+    g.beginPath(); g.moveTo(x - 46, y - 18); g.quadraticCurveTo(x - 30, y - 34, x - 6, y - 22);
+    g.lineTo(x + 46, y - 12); g.quadraticCurveTo(x + 54, y - 4, x + 46, y + 2); g.lineTo(x - 46, y + 8); g.closePath(); g.fill(); ink();
+    g.beginPath(); g.moveTo(x - 46, y + 12); g.lineTo(x + 40, y + 10); g.quadraticCurveTo(x + 46, y + 18, x + 38, y + 22); g.lineTo(x - 46, y + 28); g.closePath(); g.fill(); ink();
+    g.fillStyle = '#fff8ea'; // teeth along both jaws
+    for (let i = 0; i < 6; i++) {
+      const tx = x - 30 + i * 12;
+      g.beginPath(); g.moveTo(tx, y + 4); g.lineTo(tx + 5, y + 11); g.lineTo(tx + 10, y + 4); g.fill();
+      g.beginPath(); g.moveTo(tx + 3, y + 11); g.lineTo(tx + 8, y + 5); g.lineTo(tx + 13, y + 11); g.fill();
+    }
+    g.fillStyle = dead ? '#7f9a5a' : '#4f9a48'; g.beginPath(); g.arc(x - 20, y - 28, 11, 0, TAU); g.fill(); ink(3);
+    eye(x - 20, y - 29, 7, dead);
+    if (dead) { g.fillStyle = '#e07a8a'; g.beginPath(); g.ellipse(x + 30, y + 26, 6, 11, -0.3, 0, TAU); g.fill(); ink(3); }
+    g.fillStyle = '#1a1020'; g.beginPath(); g.arc(x + 40, y - 10, 2.5, 0, TAU); g.fill(); // a nostril
+  };
+  const ghost = (x, y, body, inner, flame) => {
+    g.fillStyle = body; g.beginPath();
+    if (flame) { // three tongues of fire
+      g.moveTo(x, y - 46); g.quadraticCurveTo(x + 10, y - 22, x + 22, y - 30); g.quadraticCurveTo(x + 44, y + 4, x + 28, y + 30);
+      g.quadraticCurveTo(x, y + 46, x - 28, y + 30); g.quadraticCurveTo(x - 44, y + 4, x - 22, y - 32); g.quadraticCurveTo(x - 12, y - 18, x, y - 46);
+    } else { // a drop with a wavy hem
+      g.moveTo(x, y - 46); g.bezierCurveTo(x + 18, y - 22, x + 38, y - 4, x + 36, y + 22);
+      g.quadraticCurveTo(x + 30, y + 42, x + 18, y + 32); g.quadraticCurveTo(x + 9, y + 44, x, y + 34);
+      g.quadraticCurveTo(x - 9, y + 44, x - 18, y + 32); g.quadraticCurveTo(x - 30, y + 42, x - 36, y + 22);
+      g.bezierCurveTo(x - 38, y - 4, x - 18, y - 22, x, y - 46);
+    }
+    g.closePath(); g.fill(); ink();
+    g.fillStyle = inner; g.beginPath(); g.ellipse(x, y + 14, 16, 18, 0, 0, TAU); g.fill();
+    eye(x - 11, y + 2, 8); eye(x + 11, y + 2, 8);
+    g.strokeStyle = '#1a1020'; g.lineWidth = 3; g.beginPath(); g.arc(x, y + 16, 7, 0.2, Math.PI - 0.2); g.stroke();
+  };
+  const draw = {
+    body(x, y) { // a body wrapped in a shroud, its face peeking out
+      g.fillStyle = '#efe8dc'; g.beginPath(); g.ellipse(x, y + 4, 24, 46, 0, 0, TAU); g.fill(); ink();
+      g.strokeStyle = '#b8ad9c'; g.lineWidth = 3;
+      for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x - 22, y + 2 + i * 10); g.lineTo(x + 22, y - 6 + i * 10); g.stroke(); }
+      g.fillStyle = '#d8c0a8'; g.beginPath(); g.ellipse(x, y - 24, 12, 13, 0, 0, TAU); g.fill(); ink(3);
+      g.strokeStyle = '#1a1020'; g.lineWidth = 2.5;
+      for (const s of [-1, 1]) { g.beginPath(); g.arc(x + s * 5, y - 25, 3, 0.2, Math.PI - 0.2); g.stroke(); }
+    },
+    water(x, y) { ghost(x, y, '#5aa8e8', '#bfe4ff', false); },
+    fire(x, y) { ghost(x, y, '#f07a2a', '#ffd25a', true); },
+    crocLive(x, y) { croc(x, y, false); },
+    crocDead(x, y) { croc(x, y, true); },
+    powder(x, y) {
+      sack(x, y + 4, '#d9c8a4');
+      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(x + 26, y + 40, 20, 6, 0, 0, TAU); g.fill(); ink(2);
+      g.fillStyle = '#ffffff'; for (const [dx, dy] of [[-8, -8], [6, 0], [-2, 12]]) { g.beginPath(); g.arc(x + dx, y + dy, 3, 0, TAU); g.fill(); }
+    },
+    chest(x, y) {
+      g.fillStyle = '#8a5a34'; g.fillRect(x - 40, y - 4, 80, 40); g.strokeStyle = '#1a1020'; g.lineWidth = 4; g.strokeRect(x - 40, y - 4, 80, 40);
+      g.beginPath(); g.moveTo(x - 40, y - 4); g.quadraticCurveTo(x, y - 46, x + 40, y - 4); g.closePath(); g.fillStyle = '#9a6a3e'; g.fill(); ink();
+      g.fillStyle = '#d4a640'; g.fillRect(x - 44, y - 8, 88, 8); g.fillRect(x - 7, y - 10, 14, 22); g.strokeRect(x - 7, y - 10, 14, 22);
+      g.fillStyle = '#1a1020'; g.fillRect(x - 2, y - 2, 4, 7);
+    },
+    gold(x, y) {
+      sack(x - 8, y, '#a8743e');
+      g.fillStyle = '#f0c040';
+      for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(x + 30, y + 36 - i * 8, 13, 5, 0, 0, TAU); g.fill(); ink(2); }
+      g.fillStyle = '#f0c040'; g.beginPath(); g.arc(x - 8, y + 8, 10, 0, TAU); g.fill(); ink(3);
+    },
+  };
+  SLOT.forEach((s, j) => {
+    const y0 = c.height - (j + 1) * CELL, x = CELL / 2, y = y0 + CELL / 2;
+    g.fillStyle = j % 2 ? '#f2e6cc' : '#ece0c4'; g.fillRect(0, y0, CELL, CELL);
+    g.fillStyle = '#c9b48e'; g.fillRect(0, y0, CELL, 3); // a hairline between symbols
+    draw[s.id](x, y);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// a reel: an open band around the x axis, the pictures running round it (v = angle / 2pi; a = 0 faces -z, the hall)
+function reelGeo(r, w, seg = 40) {
+  const pos = [], nor = [], uv = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const a = (i / seg) * TAU, s = Math.sin(a), c = Math.cos(a);
+    pos.push(w / 2, s * r, -c * r, -w / 2, s * r, -c * r); // u grows to the left as you face the machine (+z), so
+    nor.push(0, s, -c, 0, s, -c);                          // the pictures are not mirrored
+    uv.push(0, i / seg, 1, i / seg);
+    if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// w: the yard batch's adder (world space). Returns { set(slotState), update(dt, time), setDay(k) }.
+export function buildBandit(scene, w) {
+  const Mg = MORGUE, B = Mg.bandit, x0 = B.x;
+  const zW = Mg.z1 - Mg.t, zF = zW - B.d; // the wall's face in the hall, the machine's front
+  const half = (y) => (y < B.sy ? B.foot + ((B.shoulder - B.foot) * y) / B.sy : B.shoulder + ((B.head - B.shoulder) * (y - B.sy)) / (B.top - B.sy));
+  const outline = () => {
+    const s = new THREE.Shape();
+    s.moveTo(-B.foot, 0); s.lineTo(B.foot, 0); s.lineTo(B.shoulder, B.sy); s.lineTo(B.head, B.top); s.lineTo(-B.head, B.top); s.lineTo(-B.shoulder, B.sy); s.closePath();
+    return s;
+  };
+  // the reels' window: a hole through the cabinet
+  const WY = 1.62, WHW = 0.45, WHH = 0.22;
+  const front = outline(), hole = new THREE.Path();
+  hole.moveTo(-WHW, WY - WHH); hole.lineTo(-WHW, WY + WHH); hole.lineTo(WHW, WY + WHH); hole.lineTo(WHW, WY - WHH); hole.closePath();
+  front.holes.push(hole);
+  const plum = spec('#33203a', { pat: P.planks, p1: 0.2, rim: 0.8 });
+  // the cabinet, its front toward the hall (turned half round: the extrusion's cap at +z becomes the front)
+  w(new THREE.ExtrudeGeometry(front, { depth: B.d, bevelEnabled: false, curveSegments: 1 }), plum, M([x0, 0, zW], [0, Math.PI, 0]), 0.014);
+  // its back on the road side, where the hearse docks
+  w(new THREE.ExtrudeGeometry(outline(), { depth: B.back, bevelEnabled: false, curveSegments: 1 }), plum, M([x0, 0, zW + 2 * Mg.t], [0, 0, 0]), 0.014);
+  // black iron: straps along the rim of the front and the back, bands across, corner plates
+  const iron = MAT.iron, pts = [[-B.foot, 0], [B.foot, 0], [B.shoulder, B.sy], [B.head, B.top], [-B.head, B.top], [-B.shoulder, B.sy]];
+  for (const [z, sgn] of [[zF - 0.012, -1], [zW + 2 * Mg.t + B.back + 0.012, 1]]) {
+    for (let i = 0; i < 6; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % 6], len = Math.hypot(bx - ax, by - ay);
+      const nx = -(by - ay) / len, ny = (bx - ax) / len; // inward (the outline runs counter-clockwise)
+      w(G.box, iron, M([x0 + (ax + bx) / 2 + nx * 0.03, (ay + by) / 2 + ny * 0.03, z], [0, 0, Math.atan2(by - ay, bx - ax)], [len + 0.06, 0.08, 0.03]), 0.01);
+    }
+    for (const y of [0.32, 2.05]) w(G.box, iron, M([x0, y, z], [0, 0, 0], [half(y) * 2 - 0.02, 0.07, 0.03]), 0.01);
+    if (sgn > 0) w(G.box, iron, M([x0, 1.15, z], [0, 0, 0], [half(1.15) * 2 - 0.02, 0.07, 0.03]), 0.01);
+  }
+  // the iron straps round the sides at the shoulder
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (B.shoulder + 0.012), B.sy, zW - B.d / 2], [0, 0, 0], [0.03, 0.09, B.d + 0.02]), 0.01);
+  // the window's frame, the dark inside behind the reels, and iron dividers between the reels
+  const fz = zF - 0.03;
+  w(G.box, iron, M([x0, WY + WHH + 0.04, fz], [0, 0, 0], [WHW * 2 + 0.16, 0.08, 0.06]), 0.01);
+  w(G.box, iron, M([x0, WY - WHH - 0.04, fz], [0, 0, 0], [WHW * 2 + 0.16, 0.08, 0.06]), 0.01);
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (WHW + 0.04), WY, fz], [0, 0, 0], [0.08, WHH * 2, 0.06]), 0.01);
+  w(G.box, MAT.ink, M([x0, WY, zW - 0.02], [0, 0, 0], [WHW * 2, WHH * 2, 0.02]), 0);
+  const RW = 0.27, RR = 0.21, RX = [0.3, 0, -0.3], RZ = zF + RR + 0.04;
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * 0.15, WY, zF + 0.12], [0, 0, 0], [0.03, WHH * 2, 0.2]), 0);
+  // the brass coin plate under the window (its slot painted in ink)
+  w(G.box, spec('#9a8048', { rim: 1.3 }), M([x0, 1.2, zF - 0.015], [0, 0, 0], [0.34, 0.12, 0.03]), 0.01);
+  w(G.box, MAT.ink, M([x0, 1.2, zF - 0.032], [0, 0, 0], [0.16, 0.025, 0.006]), 0);
+  // the chute at the foot: an iron hood, its dark mouth, and a tin lip sloping onto the intake table
+  const tb = Mg.table, mouthY = tb.top + 0.12;
+  w(G.box, iron, M([x0, mouthY + 0.01, zF - 0.04], [0, 0, 0], [0.74, 0.26, 0.1]), 0.014);
+  w(G.box, MAT.ink, M([x0, mouthY, zF - 0.092], [0, 0, 0], [0.58, 0.16, 0.01]), 0);
+  w(G.box, spec('#7a7488', { rim: 1.2 }), M([x0, tb.top + 0.04, zF - 0.1], [-0.35, 0, 0], [0.62, 0.02, 0.18]), 0.01);
+  // a little iron lamp bracket on each shoulder (the bulbs are their own mesh)
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (WHW + 0.17), WY, zF - 0.03], [0, 0, 0], [0.05, 0.05, 0.06]), 0);
+
+  // --- the moving parts ---
+  const tex = drawSymbols();
+  const reelMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: true });
+  const rg = reelGeo(RR, RW);
+  const reels = RX.map((dx) => { const m = new THREE.Mesh(rg, reelMat); m.position.set(x0 + dx, WY, RZ); m.name = 'slot-reel'; scene.add(m); return m; });
+  // the lever on the machine's right side (as you face it: -x), pivoting on a hub; pulled, its knob comes toward you
+  const lever = new THREE.Group();
+  lever.position.set(x0 - half(1.3) - 0.07, 1.3, zF + 0.16);
+  lever.name = 'slot-lever';
+  const ironT = toon(PAL.coal, { rim: 1.5 }), boneT = toon(PAL.bone, { mottle: 0.2 }), inkT = toon(PAL.ink);
+  lever.add(part(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10).rotateZ(Math.PI / 2), ironT, { outline: 0.01 }));
+  lever.add(part(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 6), ironT, { pos: [-0.03, 0.31, 0], outline: 0.01 }));
+  const knob = new THREE.Group();
+  knob.position.set(-0.03, 0.68, 0);
+  knob.add(part(new THREE.SphereGeometry(0.085, 10, 8), boneT, { scale: [1, 0.95, 1.05], outline: 0.01 }));
+  knob.add(part(new THREE.SphereGeometry(0.05, 8, 6), boneT, { pos: [0, -0.06, -0.02], scale: [1, 0.7, 1], outline: 0 })); // the jaw
+  for (const s of [-1, 1]) knob.add(part(new THREE.SphereGeometry(0.024, 6, 4), inkT, { pos: [s * 0.032, 0.005, -0.075], outline: 0 }));
+  lever.add(knob);
+  scene.add(lever);
+  // the chute's flap: an iron plate hinged at its top, swung out as the delivery drops through
+  const flap = new THREE.Group();
+  flap.position.set(x0, mouthY + 0.09, zF - 0.1);
+  flap.add(part(new THREE.BoxGeometry(0.6, 0.18, 0.02), ironT, { pos: [0, -0.09, 0], outline: 0.01 }));
+  flap.name = 'slot-flap';
+  scene.add(flap);
+  // the bulbs round the window: one mesh, its colors written per frame (chasing while it spins, all flashing on a win)
+  const bulbPos = [];
+  for (let i = 0; i < 7; i++) { const x = -WHW - 0.02 + ((WHW + 0.02) * 2 * i) / 6; bulbPos.push([x, WY + WHH + 0.1], [x, WY - WHH - 0.1]); }
+  for (const s of [-1, 1]) for (const y of [WY - 0.1, WY + 0.1]) bulbPos.push([s * (WHW + 0.1), y]);
+  bulbPos.push([-(WHW + 0.17), WY + 0.06], [WHW + 0.17, WY + 0.06]); // the two shoulder lamps
+  const bulbGeos = bulbPos.map(([bx, by], i) => {
+    const big = i >= bulbPos.length - 2;
+    return new THREE.SphereGeometry(big ? 0.045 : 0.026, 6, 4).translate(x0 + bx, by, zF - (big ? 0.07 : 0.065));
+  });
+  const bulbGeo = mergeGeometries(bulbGeos);
+  const bulbCol = new Float32Array(bulbGeo.attributes.position.count * 3);
+  bulbGeo.setAttribute('color', new THREE.BufferAttribute(bulbCol, 3));
+  const bulbs = new THREE.Mesh(bulbGeo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+  bulbs.name = 'slot-bulbs';
+  scene.add(bulbs);
+  const counts = bulbGeos.map((g) => g.attributes.position.count);
+  const setBulb = (i, k) => { // k: 0 dark .. 1 lit
+    let o = 0; for (let j = 0; j < i; j++) o += counts[j];
+    for (let v = 0; v < counts[i]; v++) bulbCol.set([0.25 + 0.95 * k, 0.12 + 0.68 * k, 0.06 + 0.3 * k], (o + v) * 3);
+  };
+
+  // --- the spin, played from the host's state ---
+  const angleOf = (j) => ((j + 0.5) / N) * TAU; // where symbol j sits on its reel
+  const phi = [0, 0, 0], from = [0, 0, 0];      // reel turn: symbol j faces the hall at phi = -angleOf(j)
+  let seen = null, out = 0, t0 = -99, now = 0;
+  const settle = (j) => { for (let i = 0; i < 3; i++) phi[i] = -angleOf(j); };
+  settle(0);
+  return {
+    // slot = [spin count, SLOT index, seconds since the lever]
+    set(slot) {
+      if (!slot) return;
+      const [n, o, el] = slot;
+      if (seen === null) { seen = n; out = o; if (el >= TUNING.slotSpin) settle(o); else t0 = now - el; return; }
+      if (n === seen) return;
+      seen = n; out = o; t0 = now - Math.min(el, 0.3);
+      for (let i = 0; i < 3; i++) from[i] = ((phi[i] % TAU) + TAU) % TAU - TAU; // in (-2pi, 0]
+    },
+    setDay(k) { reelMat.color.setScalar(0.72 + 0.28 * k); }, // the reels are lit from inside: a little dimmer at night
+    update(dt, time) {
+      now = time;
+      const T = TUNING.slotSpin, e = time - t0, spinning = e >= 0 && e < T;
+      for (let i = 0; i < 3; i++) {
+        const stop = STOPS[i] * T;
+        const end = -angleOf(out) - TAU * (3 + i);
+        if (e >= 0 && e < stop) { const u = e / stop; phi[i] = from[i] + (end - from[i]) * (1 - Math.pow(1 - u, 2.2)); }
+        else if (e >= stop && e < stop + 0.35) { const v = (e - stop) / 0.35; phi[i] = end + Math.sin(v * Math.PI * 2) * 0.06 * (1 - v); } // a little clunk back
+        else if (e >= stop + 0.35 || e < 0) phi[i] = end;
+        reels[i].rotation.x = phi[i];
+      }
+      // the lever: yanked down in 0.15 s, back up in 0.5 s
+      const pull = e < 0 ? 0 : e < 0.15 ? e / 0.15 : e < 0.65 ? 1 - (e - 0.15) / 0.5 : 0;
+      lever.rotation.x = -1.0 * Math.sin((pull * Math.PI) / 2);
+      // the flap swings out as the delivery drops, then falls shut
+      const f = e - T + 0.1;
+      flap.rotation.x = f > 0 && f < 0.9 ? -1.1 * Math.sin(Math.min(1, f / 0.15) * Math.PI / 2) * (1 - Math.max(0, f - 0.3) / 0.6) : 0;
+      // the bulbs
+      const nb = bulbPos.length, won = e >= T && e < T + 1.4;
+      for (let i = 0; i < nb; i++) {
+        let k;
+        if (spinning) k = (Math.floor(time * 14) + i) % 3 === 0 ? 1 : 0.15;
+        else if (won) k = Math.floor(time * 8) % 2 ? 1 : 0.2;
+        else k = 0.55 + 0.25 * Math.sin(time * 1.6 + i * 1.3);
+        setBulb(i, k);
+      }
+      bulbs.geometry.attributes.color.needsUpdate = true;
+    },
+  };
+}

@@ -6,7 +6,7 @@ import { ZOMBIES, ZTYPE, Z_WALKERS, Z_DRAGGER, Z_DOGS, Z_ODD, zombieRig, zombieP
 import {
   PLOTS, PLOT_HALF, PLOT_MAX_DEPTH, PLOT_MIN_DEPTH, COFFIN, TRUCK, TRUCK_STOP_X, TRUCK_START_X,
   ROAD_Z, FENCE, ROAD_HALF, SPAWN, CARPENTER, staticBoxes,
-  MORGUE, OUTFITS, outfitLabel, RITES, riteLabel, CANDLES, MAX_CANDLES, candleLabel, NOTE, ODDITIES, ODD_CHANCE, WINDOW_LABEL, NAIL_COST, insideMorgue, atStation, FENCE_SECTIONS, FENCE_HP, fenceSectionAt, TRAPS, TRAP_DUR,
+  MORGUE, OUTFITS, outfitLabel, RITES, riteLabel, CANDLES, MAX_CANDLES, candleLabel, NOTE, ODDITIES, SLOT, WINDOW_LABEL, NAIL_COST, insideMorgue, atStation, FENCE_SECTIONS, FENCE_HP, fenceSectionAt, TRAPS, TRAP_DUR,
   GATES, GATE_HALF, gateNear, ZOMBIE_SPAWNS, PLOT_ROWS,
 } from '../shared/layout.js';
 import { TUNING } from '../shared/tuning.js';
@@ -95,6 +95,9 @@ export class Sim {
     // Bodies laid to rest since this morning ("Buried X of Y": Y is counted live, see dayTotal).
     this.today = 0;
     this.windows = { lost: { state: 'closed', t: 0, react: 0, reactT: 0 }, police: { state: 'closed', t: 0, react: 0, reactT: 0 } }; // see ringBell
+    // the slot machine at intake: n counts spins (the view starts its reels when it changes), out is the SLOT index
+    // of the spin under way or the last one, t when the lever was pulled, spinning until the delivery drops out
+    this.slot = { n: 0, out: 0, t: -99, spinning: false };
     this.noDelivery = false; // the big button: no more hearse today (tomorrow's first load comes double)
     this.buried = 0;  // bodies laid to rest
     this.nails = TUNING.startNails;
@@ -273,13 +276,10 @@ export class Sim {
   cargoInBed() {
     return this.ents.filter((e) => ((e.kind === 'corpse' && !e.z) || e.kind === 'item') && this.inBed(this.bodiesOf(e)[0].position));
   }
-  // through the hatch onto the intake table, like a body (no note: nobody wrote one for this)
-  acceptItem(e) {
-    const tb = MORGUE.table, o = ODDITIES[e.look], b = e.body;
-    b.position.set(tb.x, tb.top + o.h[1] + 0.02, tb.z);
-    b.quaternion.setFromEuler(0, 0, 0);
-    if (e.croc) e.croc.yaw = 0;
-    b.velocity.setZero(); b.angularVelocity.setZero(); b.wakeUp();
+  // out of the slot machine's chute onto the intake table, like a body (no note: nobody wrote one for this)
+  acceptItem(look) {
+    const tb = MORGUE.table, o = ODDITIES[look];
+    const e = this.spawnItem(look, tb.x, tb.top + o.h[1] + 0.02, tb.z, 0);
     e.greeted = true;
     this.truck.t = this.time;
     this.emit('sfx', { name: 'thud', pos: [tb.x, tb.top, tb.z] });
@@ -348,8 +348,12 @@ export class Sim {
     win.react = 1;
     this.removeEnt(e);
     this.score += 2;
-    this.emit('toast', { text: k === 'lost' ? `Lost & Found: "${o.label}! The owner will be so relieved." +2` : `Police: "We'll take it from here. Good citizens!" +2`, pos, big: true });
+    const pay = TUNING.handInPay[o.id] || 0;
+    this.cash += pay;
+    const money = pay ? ` +$${pay}` : '';
+    this.emit('toast', { text: k === 'lost' ? `Lost & Found: "${o.label}! The owner will be so relieved." +2${money}` : `Police: "We'll take it from here. Good citizens!" +2${money}`, pos, big: true });
     this.emit('sfx', { name: 'bell', pos });
+    this.payQuota(pos); // a delivery dealt with counts like a burial
     return true;
   }
   // let go over a dug, empty grave: it is laid in the middle of the hole, long side along the grave
@@ -411,6 +415,7 @@ export class Sim {
     plot.buriedAt = this.time;
     plot.fill = 0;
     this.setDepth(plot, 0);
+    this.payQuota([plot.x, 2.9, plot.z]);
     this.emit('sfx', { name: 'bury', pos: [plot.x, 0, plot.z] });
     this.emit('toast', { text: o.cash ? `The ${o.label.toLowerCase()} is gone. Nobody saw a thing. +$${o.cash}` : `Buried the ${o.label.toLowerCase()}.`, pos: [plot.x, 2.3, plot.z], big: true });
   }
@@ -452,19 +457,16 @@ export class Sim {
     this.emit('toast', { text: 'THWACK! The crocodile swings its tail', pos: [q.x, 1.9, q.z] });
   }
 
-  spawnLoad(n, odd = 0) {
+  // The day's deliveries ride in the hearse as bodies; at the slot machine each one may come out as something else
+  // (see landSpin), so the hearse itself carries nothing odd.
+  spawnLoad(n) {
     const t = this.truck.body.position;
-    for (let i = 0; i < n + odd; i++) {
+    for (let i = 0; i < n; i++) {
       const seed = this.seedCounter++ * 977 + Math.floor(this.rand() * 1000);
       const layer = Math.floor(i / 2), side = i % 2 ? 0.45 : -0.45; // stacked two by two under the coach's roof
       const m = new THREE.Matrix4().makeTranslation(t.x + 2.75, TRUCK.bed.top + 0.3 + layer * 0.45, t.z + side)
         .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))
         .multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2));
-      if (i >= n) { // now and then something that is not a body at all rides along
-        const q = new THREE.Vector3().setFromMatrixPosition(m);
-        this.spawnItem(Math.floor(this.rand() * ODDITIES.length), q.x, q.y - 0.2, q.z, 0);
-        continue;
-      }
       this.spawnCorpse(m, limpRots(rng(seed)), seed);
     }
   }
@@ -945,7 +947,7 @@ export class Sim {
     plot.fill = 0;
     this.setDepth(plot, 0);
     this.buried++;
-    this.payQuota(plot);
+    this.payQuota([plot.x, 2.9, plot.z]);
     this.score += 1 + (named ? 1 : 0) + (dressed ? 1 : 0) + (nailed ? 1 : 0) + (blessed ? 1 : 0);
     this.emit('sfx', { name: 'bury', pos: [plot.x, 0, plot.z] });
     // the ghost waits for the candles, the last step (see candleKey): this is what it knows so far
@@ -965,19 +967,21 @@ export class Sim {
 
   // How many diggers play (bots do not count): the day's load and the night's crowd grow with it.
   crewSize() { return Math.max(1, this.ents.filter((e) => e.kind === 'digger' && !e.bot).length); }
-  // Bodies still to be laid to rest: on the yard, in the morgue, in a closed coffin, in the hearse, or still to come today.
+  // Deliveries still to be dealt with: bodies to lay to rest (on the yard, in the morgue, in a closed coffin, in the
+  // hearse), odd things to hand in or bury (loose or nailed up in a coffin), and what is still to come today.
   outstanding() {
     const t = this.truck, coming = t.pending == null ? TUNING.bodies(this.dayN, this.crewSize()) : t.pending;
-    return this.ents.filter((e) => e.kind === 'corpse' || (e.kind === 'coffin' && e.passenger && e.passenger.item == null)).length + coming;
+    return this.ents.filter((e) => e.kind === 'corpse' || e.kind === 'item' || (e.kind === 'coffin' && e.passenger)).length + coming;
   }
   // "Buried X of Y": Y is today's burials plus everything still waiting
   dayTotal() { return this.today + this.outstanding(); }
-  // One more laid to rest today; the last of the day's bodies pays a little cash (supplies come with the morning hearse).
-  payQuota(plot) {
+  // One more delivery dealt with today (laid to rest, handed in, buried quietly); the last of the day's pays a little
+  // cash (supplies come with the morning hearse). pos: where the toast goes.
+  payQuota(pos) {
     this.today++;
     if (this.allDone || this.outstanding() > 0) return;
     this.allDone = true;
-    const r = DAY_REWARD, pos = [plot.x, 2.9, plot.z];
+    const r = DAY_REWARD;
     this.cash += r.cash;
     this.emit('toast', { text: `All of today's dead laid to rest! +$${r.cash}`, pos, big: true });
     this.emit('sfx', { name: 'bell', pos });
@@ -1272,11 +1276,48 @@ export class Sim {
     }
     return false;
   }
-  // Pull the next body off the hearse through the hatch onto the intake table.
-  acceptBody() {
+  // ---------- the slot machine (where the hatch was) ----------
+  // E pulls the lever while the hearse waits behind the wall with deliveries aboard and the intake table is clear. The
+  // three reels always stop on three of a kind; TUNING.slotSpin later that delivery drops out of the chute onto the
+  // table: the next body from the hearse, or (by the symbol) something else in its place.
+  tableClear() {
+    const tb = MORGUE.table;
+    return !this.bodiesOn(tb).length && !this.ents.some((e) => e.kind === 'item' && !this.holders(e)
+      && Math.abs(e.body.position.x - tb.x) < tb.hx + 0.25 && Math.abs(e.body.position.z - tb.z) < tb.hz + 0.4 && e.body.position.y > tb.top - 0.15);
+  }
+  // Symbols the game can deliver so far (the rest of SLOT come with later pieces: they never come up until then).
+  slotReady(s) { return s.id === 'body' || !!s.odd; }
+  rollSlot() {
+    const W = TUNING.slotWeights, ok = SLOT.map((s) => (this.slotReady(s) ? W[s.id] || 0 : 0));
+    let r = this.rand() * ok.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < ok.length; i++) if ((r -= ok[i]) < 0) return i;
+    return 0;
+  }
+  canSpin() { return this.truck.state === 'wait' && !this.slot.spinning && this.cargoInBed().length > 0 && this.tableClear(); }
+  spin(p) {
+    const s = this.slot, B = MORGUE.bandit, pos = [B.x, 1.5, MORGUE.z1 - 0.5];
+    s.n++; s.out = this.rollSlot(); s.t = this.time; s.spinning = true;
+    this.truck.t = this.time; // the driver waits while it spins
+    this.emit('sfx', { name: 'lever', pos });
+    this.emit('sfx', { name: 'reels', pos });
+  }
+  updateSlot() {
+    const s = this.slot;
+    if (!s.spinning || this.time - s.t < TUNING.slotSpin) return;
+    s.spinning = false;
     const body = this.cargoInBed()[0];
+    if (!body) return; // the hearse left in the meantime (nightfall): nothing to deliver
+    const sym = SLOT[s.out], tb = MORGUE.table;
+    this.emit('sfx', { name: 'jackpot', pos: [tb.x, 1.6, MORGUE.z1 - 0.5] });
+    if (!sym.odd) { this.acceptBody(body); return; }
+    // something else came out in the body's place: the body was never there (it and its note go)
+    for (const n of this.notesOf(body)) this.removeEnt(n);
+    this.removeEnt(body);
+    this.acceptItem(ODDITIES.findIndex((o) => o.id === sym.odd));
+  }
+  // The next body from the hearse out of the chute onto the intake table.
+  acceptBody(body) {
     if (!body) return false;
-    if (body.kind === 'item') return this.acceptItem(body);
     const tb = MORGUE.table;
     this.layOn(body, tb, this.bodiesOn(tb).filter((e) => e !== body).length);
     body.greeted = true;
@@ -1287,6 +1328,8 @@ export class Sim {
     this.emit('toast', { text: `Note: ${body.name}, ${outfitLabel(body.suit).toLowerCase()}`, pos: [tb.x, tb.top + 1.1, tb.z] });
     return true;
   }
+  // a digger standing at the slot machine (in front of the intake table)
+  atBandit(p) { return this.atHatch(p); }
   // The registry desk: E opens a choice of four names that look alike (similarNames); the one picked (pk/pv, like the
   // outfits) is written on a toe tag tied to the body's foot. Pick wrong and the name is wrong: the ghost will be sad.
   openNames(p, body) {
@@ -1495,7 +1538,8 @@ export class Sim {
   // The next body comes through the hatch only onto a clear intake table: with one lying there, E picks it up.
   // With the outfit choice open, E picks the body up too (the choice closes), so nobody is stuck dressing them.
   morgueKey(p) {
-    if (this.truck.state === 'wait' && this.atHatch(p) && !this.bodiesOn(MORGUE.table).length && this.acceptBody()) return true;
+    if (this.atBandit(p) && this.slot.spinning) return true; // the reels are turning: wait for it
+    if (this.atBandit(p) && this.canSpin()) { this.spin(p); return true; }
     const reg = this.stationBody(p, MORGUE.desk);
     if (reg && !reg.tag && !p.naming) { this.openNames(p, reg); return true; }
     const dr = this.stationBody(p, MORGUE.dress);
@@ -1522,9 +1566,12 @@ export class Sim {
       if (body && body.blessed) return `${body.name} is blessed (${riteLabel(body.blessed)}) · E: pick them up · hold F: bless again`;
       return body ? `Chapel: E to take the charms and bless ${body.name}` : 'Chapel: lay a body on the bier to bless them';
     }
-    if (this.truck.state === 'wait' && this.atHatch(p) && this.cargoInBed().length) {
+    if (this.atBandit(p) && this.slot.spinning) return 'The reels are turning...';
+    if (this.truck.state === 'wait' && this.atBandit(p) && this.cargoInBed().length) {
       const on = this.bodiesOn(MORGUE.table)[0];
-      return on ? `E: pick up ${on.name} · the next one comes in when the table is clear` : 'E: take the body in through the hatch';
+      if (on) return `E: pick up ${on.name} · the machine pays out when the table is clear`;
+      if (!this.tableClear()) return 'Clear the table first: the machine pays out onto it';
+      return `E: pull the lever (${this.cargoInBed().length} to come today)`;
     }
     if (p.craft) return 'Hammer to the beat: 1-4 or Q W E R as each nail reaches the line · X: stop';
     if (this.atBench(p)) return `E: build a coffin at the workbench (${this.coffinStock} waiting for the belt)`;
@@ -2149,6 +2196,7 @@ export class Sim {
     this.updatePhase(h);
     this.updateGates(h);
     this.updateTruck(h);
+    this.updateSlot();
     this.updateTraps();
     this.updateBelt();
     for (const e of [...this.ents]) if (e.z) this.updateWalker(e, h);
@@ -2421,7 +2469,7 @@ export class Sim {
         t.loads++;
         const n = Math.min(6, t.pending);
         t.pending -= n;
-        this.spawnLoad(n, n < 6 && this.rand() < 0.4 ? 1 : 0);
+        this.spawnLoad(n);
         t.state = 'arrive';
       }
     }
@@ -2452,7 +2500,7 @@ export class Sim {
     const w = this.workTarget(p);
     if (w && w.hint) return w.hint;
     if (this.findGrab(p)) return 'E to pick up';
-    if (this.truck.state === 'wait' && this.cargoInBed().length && !insideMorgue(p.body.position.x, p.body.position.z)) return 'The hearse is here: take the bodies in through the hatch inside the morgue';
+    if (this.truck.state === 'wait' && this.cargoInBed().length && !insideMorgue(p.body.position.x, p.body.position.z)) return 'The hearse is here: pull the lever of the slot machine at intake, inside the morgue';
     return '';
   }
 
@@ -2529,6 +2577,8 @@ export class Sim {
         p.rising ? 2 : p.buried && p.item == null && !p.happy ? 1 : 0,
         p.rising ? +p.rising.k.toFixed(2) : this.time - (p.workT || -9) < 0.3 ? +(p.fill > 0 ? p.fill : p.depth / PLOT_MAX_DEPTH).toFixed(2) : -1]),
       truck: [+this.truck.wheel.toFixed(3), this.truck.state === 'wait' ? 1 : 0],
+      // the slot machine: spin count (a new one starts the reels), the SLOT index it stops on, seconds since the lever
+      slot: [this.slot.n, this.slot.out, +Math.min(99, this.time - this.slot.t).toFixed(2)],
       // night flag, seconds left in this half, day number, light (1 day .. 0 night), zombies on their feet
       // ... and the minute-to-sunset warning (1)
       phase: [this.phase === 'night' ? 1 : 0, Math.max(0, Math.ceil((this.phase === 'day' ? this.dayLen : this.nightLen) - this.phaseT)), this.dayN, +this.light().toFixed(3),

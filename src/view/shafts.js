@@ -52,9 +52,8 @@ export function buildShafts(scene) {
   const sun = sunDir(1), moon = MOON_DIR;
   const from = (L) => {
     const o = Mg.wins.filter(([, , nx, nz]) => nx * L.x + nz * L.z > 0.05).map(pane);
-    // the door (south wall) for the sun, the hatch (north wall) for the moon: real holes, bigger beams
+    // the door (south wall) for the sun: a real hole, a bigger beam (the north wall's old hatch is closed by the slot machine)
     if (L.z < 0) o.push({ c: [(Mg.door[0] + Mg.door[1]) / 2, 1.05, Mg.z0 + t], u: [1, 0], hw: (Mg.door[1] - Mg.door[0]) / 2 - 0.05, hh: 1.0 });
-    else o.push({ c: [(Mg.hatch[0] + Mg.hatch[1]) / 2, (Mg.hatchSill + Mg.hatchTop) / 2, Mg.z1 - t], u: [1, 0], hw: (Mg.hatch[1] - Mg.hatch[0]) / 2 - 0.05, hh: (Mg.hatchTop - Mg.hatchSill) / 2 - 0.05 });
     return o;
   };
   const day = new THREE.Mesh(beams(from(sun), sun), mat('#ffd28a'));

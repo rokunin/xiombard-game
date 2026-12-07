@@ -60,4 +60,13 @@ export const TUNING = {
 
   // --- plots ---
   plotsStart: 10,         // marked at the start (2 rows of 5); more rows are marked when the morning needs them
+
+  // --- the slot machine at intake (the "coffin slot machine" in place of the old hatch) ---
+  // The hearse brings the day's deliveries (bodies() above) as spins: each E at the machine pulls the lever, the three
+  // reels stop on three of a kind and that delivery drops out of the chute onto the intake table.
+  slotSpin: 2.4,          // seconds from the lever to the delivery on the table (the reels stop at 55%, 75% and 95%)
+  // relative odds of each symbol (SLOT in layout.js); a symbol whose delivery is not in the game yet never comes up
+  slotWeights: { body: 50, water: 10, fire: 10, crocLive: 8, crocDead: 8, powder: 6, chest: 5, gold: 3 },
+  // cash the right window pays for an odd delivery (burying one quietly pays its ODDITIES `cash` instead)
+  handInPay: { gold: 10, powder: 15, crocDead: 10, crocLive: 15 },
 };

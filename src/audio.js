@@ -88,6 +88,15 @@ const SOUNDS = {
   // the last seconds before sunset: a heartbeat, lub-dub: two soft, muffled low thumps, the second a little higher
   // and quieter (no click on top, so it does not read as a footstep)
   heartbeat: (v) => { tone('sine', 62, 38, 0.16, 0.5 * v); noise(0.05, 140, 0.18 * v); tone('sine', 74, 44, 0.13, 0.36 * v, 0.17); noise(0.04, 150, 0.12 * v, 0.17); },
+  // the slot machine: the lever's iron clunk with a ratchet; the reels whirring, clicking slower and slower, a clack as
+  // each one stops (at 55%, 75% and 95% of TUNING.slotSpin = 2.4 s, as the view stops them); the payout's little fanfare
+  lever: (v) => { noise(0.1, 600, 0.35 * v); tone('square', 140, 90, 0.12, 0.12 * v); for (let i = 0; i < 4; i++) tone('square', 900, 700, 0.015, 0.05 * v, 0.05 + i * 0.04); },
+  reels: (v) => {
+    const stops = [1.32, 1.8, 2.28];
+    for (let t = 0.12, gap = 0.045; t < 2.25; t += gap, gap *= 1.035) tone('square', 1500, 1300, 0.012, 0.035 * v * (1 - stops.filter((s) => s < t).length / 3), t);
+    for (const s of stops) { noise(0.06, 900, 0.3 * v, s); tone('triangle', 300, 180, 0.08, 0.18 * v, s); }
+  },
+  jackpot: (v) => { [784, 988, 1175, 1568].forEach((f, i) => tone('square', f, f, 0.13, 0.07 * v, i * 0.09)); [1046, 1568].forEach((f) => tone('sine', f, f, 0.6, 0.06 * v, 0.36)); },
   bury: (v) => { [523, 466, 392, 311].forEach((f, i) => tone('triangle', f, f, 0.5, 0.18 * v, i * 0.16)); },
 };
 

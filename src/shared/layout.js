@@ -56,7 +56,11 @@ const STATION = { hx: 1.1, hz: 0.42, top: 0.85 }; // a table a body lies on leng
 export const MORGUE = {
   x0: -13, x1: 13, z0: 6.0, z1: 12.4, h: 3.0, t: 0.12,
   door: [-3.6, -0.4], // south door (x range), wide enough to carry a coffin through, by the stock table
-  hatch: [4.6, 7.2], hatchSill: 0.9, hatchTop: 2.0, // loading hatch in the north wall (east end)
+  hatch: [4.6, 7.2], hatchSill: 0.9, hatchTop: 2.0, // where the loading hatch was (north wall, east end): the slot machine closes it now
+  // the slot machine (decided 2026-12-08): a coffin standing on end against the north wall where the hatch was, the hearse
+  // behind the wall feeding it. Its outline is a coffin's hexagon: half widths at the foot, the shoulder (at y sy) and
+  // the head (at the top); d: how far it stands out into the hall; back: how far its back stands out on the road side.
+  bandit: { x: 5.9, foot: 0.55, shoulder: 0.8, sy: 1.55, head: 0.5, top: 2.3, d: 0.45, back: 0.2 },
   table: { x: 5.9, z: 11.35, ...STATION },  // 1 intake table under the hatch
   desk: { x: -3.4, z: 11.35, ...STATION },  // 2 registry desk: a body on it gets its name tag written (E)
   dress: { x: -8.8, z: 11.35, ...STATION }, // 3 dressing table: a body on it is dressed in the outfit you pick (E)
@@ -120,7 +124,18 @@ export const ODDITIES = [
   { id: 'crocDead', label: 'Dead crocodile', window: 'lost', cash: 40, h: [0.8, 0.14, 0.2], mass: 45 },
   { id: 'crocLive', label: 'Live crocodile', window: 'police', cash: 0, h: [0.8, 0.14, 0.2], mass: 45, live: true },
 ];
-export const ODD_CHANCE = 0.3; // per slot in a delivery, after the first body
+// The slot machine's symbols (decided 2026-12-08): what a spin can deliver. Order matters: the index travels in the
+// state (wire format) and picks the picture on the reels (view/bandit.js). `odd` names the ODDITIES entry it delivers.
+export const SLOT = [
+  { id: 'body', label: 'A body' },
+  { id: 'water', label: 'A water ghost' },
+  { id: 'fire', label: 'A fire ghost' },
+  { id: 'crocLive', label: 'Live crocodile', odd: 'crocLive' },
+  { id: 'crocDead', label: 'Dead crocodile', odd: 'crocDead' },
+  { id: 'powder', label: 'Suspicious white powder', odd: 'powder' },
+  { id: 'chest', label: 'A chest' },
+  { id: 'gold', label: 'Bag of gold', odd: 'gold' },
+];
 export const WINDOW_LABEL = { lost: 'Lost & Found', police: 'Police!' };
 // a delivery note: a stiff card, half sizes in meters (physics box and the drawn sheet)
 // The drawn card is thin (sheet); the physics box is thicker (hy) so it rests a little above floors and grass and never
@@ -131,13 +146,12 @@ export const NAIL_COST = 4; // nails to hammer one coffin lid shut
 
 export const insideMorgue = (x, z, m = 0) => x > MORGUE.x0 + m && x < MORGUE.x1 - m && z > MORGUE.z0 + m && z < MORGUE.z1 - m;
 
-// Morgue colliders: walls with door, hatch and sill, plus the station tables, the supply crate and the office furniture.
+// Morgue colliders: walls with the door, the slot machine, plus the station tables, the supply crate and the office furniture.
 export function morgueBoxes(withFurniture = true) {
   const M = MORGUE, t = M.t, out = [];
   const wallX = (z, x0, x1, y0 = 0, y1 = M.h) => out.push({ c: [(x0 + x1) / 2, (y0 + y1) / 2, z], h: [(x1 - x0) / 2, (y1 - y0) / 2, t], wall: 1 });
   const wallZ = (x, z0, z1) => out.push({ c: [x, M.h / 2, (z0 + z1) / 2], h: [t, M.h / 2, (z1 - z0) / 2], wall: 1 });
-  wallX(M.z1, M.x0, M.hatch[0]); wallX(M.z1, M.hatch[1], M.x1);
-  wallX(M.z1, M.hatch[0], M.hatch[1], 0, M.hatchSill); wallX(M.z1, M.hatch[0], M.hatch[1], M.hatchTop, M.h);
+  wallX(M.z1, M.x0, M.x1); // the north wall is whole: the slot machine stands where the hatch was
   // the south wall: the door, and the belt's slot behind the stock table (wall under and over it)
   const bs = M.beltSlot;
   wallX(M.z0, M.x0, bs.x0); wallX(M.z0, bs.x0, bs.x1, 0, bs.y0); wallX(M.z0, bs.x0, bs.x1, bs.y1, M.h);
@@ -154,6 +168,10 @@ export function morgueBoxes(withFurniture = true) {
     out.push({ c: [c.x, c.hy, c.z], h: [c.hx, c.hy, c.hz] });
     for (const w of Object.values(M.windows)) out.push({ c: [w.x, w.top - 0.04, w.z + 0.2], h: [0.55, 0.04, 0.18] }); // the counters
     for (const o of M.office) out.push({ c: o.c, h: o.h });
+    // the slot machine: one box for the cabinet in the hall (as wide as its shoulders), one for its back outside
+    const B = M.bandit;
+    out.push({ c: [B.x, B.top / 2, M.z1 - t - B.d / 2], h: [B.shoulder, B.top / 2, B.d / 2] });
+    out.push({ c: [B.x, B.top / 2, M.z1 + t + B.back / 2], h: [B.shoulder, B.top / 2, B.back / 2] });
   }
   return out;
 }

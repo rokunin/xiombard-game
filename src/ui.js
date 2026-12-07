@@ -74,7 +74,7 @@ export function createUI(ctx) {
       html += row('<small>Changes apply at once · Esc closes</small>', 'note');
     } else {
       html += `<div class="gq-title"><button class="gq-back" data-go="main">‹</button> How to play</div>`;
-      const steps = ['Take the body in at the hatch (E)', 'Read its delivery note (N)', 'Registry desk: write the name tag', 'Dressing table: pick the outfit on the note',
+      const steps = ['Pull the lever of the slot machine at intake (E): a body, or something odd', 'Read its delivery note (N)', 'Registry desk: write the name tag', 'Dressing table: pick the outfit on the note',
         'Chapel: bless with the charm on the note', 'Build coffins at the workbench by the shed (E, then hit the keys to the beat)',
         'Lay them in a coffin, close the lid (F), nail it if you can spare nails', 'Carry it to a dug grave and fill it (F)',
         'Light the candles the note asks for: a happy ghost means a quiet grave', 'Bury them all before sunset: every mistake rises at night',
