@@ -51,11 +51,11 @@ export const MOON_SPOTS = [
   { x: 40, z: 85, r: 30, k: 0.7 },
   { x: -50, z: 110, r: 36, k: 0.7 },
 ];
-// The values the owner tuned on the bench (2026-12-07). By day: the sun patches' strength, size (radius multiplier)
-// and soft edges. By night: the moon patches' strength, moonlit paint, size and soft edges, then multipliers of the
+// The values the owner tuned on the bench (2026-12-07; the night ones retuned the same evening). By day: the sun
+// patches' strength, size (radius multiplier) and soft edges. By night: the moon patches' strength, moonlit paint, size and soft edges, then multipliers of the
 // night's light (1 = the plain rig): the moon, the sky fill, the lanterns, the windows and door, the color lost by
 // moonlight, the fog.
-export const LIGHT_SET = { gain: 0.8, size: 1.6, soft: 0.7, mgain: 1.35, mpaint: 0.45, msize: 1.4, msoft: 0.55,
+export const LIGHT_SET = { gain: 0.8, size: 1.6, soft: 0.7, mgain: 2.4, mpaint: 0.55, msize: 1.55, msoft: 0.35,
   moon: 0.65, sky: 1, lanterns: 1, windows: 1.2, colorLoss: 0.95, fog: 1.3 };
 export const LIGHT_OFF = { gain: 0, size: 1, soft: 0.5, mgain: 0, mpaint: 0, msize: 1, msoft: 0.5,
   moon: 1, sky: 1, lanterns: 1, windows: 1, colorLoss: 1, fog: 1 };
