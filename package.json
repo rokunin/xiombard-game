@@ -9,7 +9,7 @@
     "review:boards": "node art/lighting/2026-11-22-implementation-c/serve.mjs",
     "build": "vite build",
     "build:cast": "vite build --config vite.cast.config.js",
-    "build:single": "vite build && node scripts/single-file.mjs",
+    "build:single": "vite build --mode single && node scripts/single-file.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

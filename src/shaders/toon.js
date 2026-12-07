@@ -22,8 +22,18 @@ export const DAY = { value: 0 };
 // these uniform objects — call shareLight(material) after creating it.
 // uMoonDir / uSunAz / uSunLift: where the moon and the sun are on their arcs right now (setSkyArc): the vectors are
 // MOON_DIR and SUN_AZ themselves, moved in place, so the JS twins and the shaders always agree.
+// uSpots / uSpotGain: patches of sunlight breaking through (sunSpots in the GLSL, setSunSpots below).
+const NSPOT = 24;
 export const SUN = { uSunMap: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunOn: { value: 0 }, uSunTexel: { value: 1 / 2048 }, uSunTime: { value: 0 }, uLightDbg: { value: 0 },
-  uMoonDir: { value: MOON_DIR }, uSunAz: { value: SUN_AZ }, uSunLift: { value: 1 } };
+  uMoonDir: { value: MOON_DIR }, uSunAz: { value: SUN_AZ }, uSunLift: { value: 1 },
+  uSpots: { value: Array.from({ length: NSPOT }, () => new THREE.Vector4()) }, uSpotGain: { value: 0 } };
+// Patches of sunlight by day: spots = [{ x, z, r, k }] (ground footprint center, radius in m, relative strength),
+// gain = how far they open the clouds (0 = none, the game's default; 1 = full sun in a patch's middle; past 1 brighter).
+export function setSunSpots(spots, gain) {
+  SUN.uSpots.value.forEach((v, i) => { const s = spots[i]; if (s) v.set(s.x, s.z, s.r, s.k ?? 1); else v.set(0, 0, 0, 0); });
+  SUN.uSpotGain.value = gain;
+}
+export const setSunSpotGain = (gain) => { SUN.uSpotGain.value = gain; };
 // The sun and the moon cross the sky through their half of the day (decided 2026-12-04, after the first playtest):
 // t = 0 rising, 0.5 at the middle, 1 setting. At the middle they stand exactly where the lighting guide puts them
 // (MOON_DIR / SUN_AZ as authored); before and after they are lower and swung to the side. The sun waits at its
@@ -177,6 +187,26 @@ float cloudCookie(vec3 w) {
   float sunsetCookie = mix(0.07, 1.0, max(pathLight, backLight)) * mix(1.0, 0.22, east);
   return natural * mix(1.0, sunsetCookie, artDay());
 }
+// Sunlight patches: soft pools where more sun breaks through the clouds (the lights.html test scene places them with
+// setSunSpots; the game leaves uSpotGain at 0, so nothing changes there). Each is a footprint on the ground; a point
+// higher up is traced back along the sun to it (up to 4 m, so far hills are not slid off their patches), and a wall
+// or a headstone standing in a patch is lit the way a shaft of sun would light it.
+const int NSPOT = ${NSPOT};
+uniform vec4 uSpots[NSPOT]; uniform float uSpotGain;
+float sunSpots(vec3 w) {
+  if (uSpotGain <= 0.0) return 0.0;
+  vec3 sun = sunDir();
+  vec2 q = w.xz - min(max(w.y, 0.0), 4.0) * sun.xz / max(sun.y, 0.18);
+  float s = 0.0;
+  for (int i = 0; i < NSPOT; i++) {
+    vec4 sp = uSpots[i];
+    if (sp.z <= 0.0) continue;
+    float wob = (lgNoise(q * (2.5 / sp.z) + float(i) * 7.3) - 0.5) * 0.35; // a painted, uneven rim
+    float r = length(q - sp.xy) / sp.z + wob;
+    s += sp.w * (1.0 - smoothstep(0.55, 1.0, r));
+  }
+  return s * uSpotGain * smoothstep(0.55, 0.9, dayK());
+}
 // Sky and bounce light do not reach the foot of the morgue's walls: a soft dark seam where wall meets ground.
 float contactAO(vec3 w) {
   vec2 q = abs(w.xz - vec2(${((MORGUE.x0 + MORGUE.x1) / 2).toFixed(2)}, ${((MORGUE.z0 + MORGUE.z1) / 2).toFixed(2)})) - vec2(${((MORGUE.x1 - MORGUE.x0) / 2).toFixed(2)}, ${((MORGUE.z1 - MORGUE.z0) / 2).toFixed(2)});
@@ -324,12 +354,16 @@ vec3 rigNatural(vec3 N, vec3 w, float lit, float mid, out float sh) {
   vec3 kd = keyDir();
   float rf = inHall(w, N);
   if (rf > 0.0) { sh = max(sh * (1.0 - rf * (1.0 - roofed(w))), windowSun(w, kd) * rf * mix(1.0, 0.4, artDay())); ck = mix(ck, 1.0, rf); }
+  // a patch of sun is a gap in the clouds: it opens the cookie (up to full sun at 1), and past 1 brightens a little
+  float spot = sunSpots(w) * (1.0 - rf);
+  ck = mix(ck, 1.0, clamp(spot, 0.0, 1.0));
   vec3 fill = mix(${g3(RIG.bounce)} * mix(1.0, 0.55, smoothstep(0.0, 3.0, w.y)), ${g3(RIG.sky)}, smoothstep(0.15, 0.85, N.y * 0.5 + 0.5));
   fill += ${g3(RIG.kick)} * clamp(dot(N, normalize(vec3(-kd.x, 0.45, -kd.z))), 0.0, 1.0);
   fill *= mix(contactAO(w), 1.0, inHall(w, N)); // the seam is for the walls' feet outside
   vec3 key = rigKey() * (lit * sh * ck)
            + ${g3(RIG.spill)} * ((mid * (1.0 - lit) * (0.35 + 0.65 * sh) + lit * 3.0 * sh * (1.0 - sh)) * ck);
   key *= mix(1.0, 0.4 + 0.6 * max(dot(N, kd), 0.0), artDay());
+  key *= 1.0 + 0.5 * max(spot - 1.0, 0.0);
   // under the roof: the hall's own soft light, and the sun where it comes in through the door, the hatch and the panes
   if (rf > 0.0) {
     vec3 room = ${g3(RIG.indoor)};

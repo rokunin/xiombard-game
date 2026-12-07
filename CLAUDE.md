@@ -223,6 +223,10 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 ## Workflow
 - `npm install`, `npm run dev` (port 5173), `npm run build` must pass before pushing.
 - `npm run build:single` packs the game into one self-contained html file (`dist-single/`): it runs from disk in any browser, so it can be sent to anyone.
+- `lights.html` (`src/lights.js`) is a light test bench published next to the game: the yard and its backdrop from
+  afar, no simulation, Day / Night, and patches of sun breaking through the clouds with their strength on a slider
+  (`setSunSpots` in `toon.js`; the game keeps them at 0). It is a second Vite page, so `build:single` builds with
+  `--mode single` (the game alone).
 - Every build carries a label at the bottom edge of the screen: `build <number of commits> · <commit> · <time>` (`build-info.js`). Commit first, then build, so the number names the commit; a `+` after the number means uncommitted changes went in. The build also writes `build.json` next to `index.html`; a running game checks it every 90 s and when its tab comes back, and if a newer build is out the label turns into a red "tap to update" button that reloads past the browser cache (`checkBuild` in `main.js`).
 - Debug handle on the host: `window.__xiom = { sim, view, look, bots }` — scripted tests drive `sim.step()` / `bots.update()` directly.
 - Branch from `main`, open a PR, one review, merge. Push to `main` auto-deploys via `.github/workflows/deploy.yml`.
