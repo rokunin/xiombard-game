@@ -59,24 +59,28 @@ const $ = (id) => document.getElementById(id);
 // ---- the controls: one row each (label, -, slider, +, value), day ones by day, night ones by night ----
 let day = true, fogBase = 0, fogK = 1; // day or night on screen; the night fog's density as the view sets it, and the bench's multiplier
 const applyFog = () => { view.scene.fog.density = fogBase * (day ? 1 : fogK); };
-const spot = { size: 1.6, soft: 0.7 }, mspot = { size: 1.4, soft: 0.5 };
+// The values the owner tuned on this bench (2026-12-07): the page opens with them and Defaults brings them back.
+// Night ones are multipliers of the game's light (1 = as in the game).
+const SAVED = { gain: 0.8, size: 1.6, soft: 0.7, mgain: 1.35, mpaint: 0.45, msize: 1.4, msoft: 0.55,
+  moon: 0.65, sky: 1, lanterns: 1, windows: 1.2, colorLoss: 0.95, fog: 1.3 };
+const spot = { size: SAVED.size, soft: SAVED.soft }, mspot = { size: SAVED.msize, soft: SAVED.msoft };
 const CONTROLS = {
   dayCtl: [
-    { id: 'gain', label: 'Sun patches', min: 0, max: 2, def: 0.8, set: (v) => setSunSpotGain(v) },
-    { id: 'size', label: 'Patch size', min: 0.5, max: 3, def: spot.size, set: (v) => { spot.size = v; setSunSpotShape(spot.size, spot.soft); } },
-    { id: 'soft', label: 'Soft edges', min: 0, max: 1, def: spot.soft, set: (v) => { spot.soft = v; setSunSpotShape(spot.size, spot.soft); } },
+    { id: 'gain', label: 'Sun patches', min: 0, max: 2, def: SAVED.gain, set: (v) => setSunSpotGain(v) },
+    { id: 'size', label: 'Patch size', min: 0.5, max: 3, def: SAVED.size, set: (v) => { spot.size = v; setSunSpotShape(spot.size, spot.soft); } },
+    { id: 'soft', label: 'Soft edges', min: 0, max: 1, def: SAVED.soft, set: (v) => { spot.soft = v; setSunSpotShape(spot.size, spot.soft); } },
   ],
   nightCtl: [
-    { id: 'mgain', label: 'Moon patches', min: 0, max: 3, def: 1, set: (v) => setMoonSpotGain(v) },
-    { id: 'mpaint', label: 'Moonlit paint', min: 0, max: 1, def: 0.8, set: (v) => setMoonPaint(v) },
-    { id: 'msize', label: 'Patch size', min: 0.5, max: 3, def: mspot.size, set: (v) => { mspot.size = v; setMoonSpotShape(mspot.size, mspot.soft); } },
-    { id: 'msoft', label: 'Soft edges', min: 0, max: 1, def: mspot.soft, set: (v) => { mspot.soft = v; setMoonSpotShape(mspot.size, mspot.soft); } },
-    { id: 'moon', label: 'Moonlight', min: 0, max: 3, def: 1, set: (v) => setNightK('moon', v) },
-    { id: 'sky', label: 'Sky fill', min: 0, max: 3, def: 1, set: (v) => setNightK('sky', v) },
-    { id: 'lanterns', label: 'Lanterns', min: 0, max: 3, def: 1, set: (v) => setNightK('lanterns', v) },
-    { id: 'windows', label: 'Windows, door', min: 0, max: 3, def: 1, set: (v) => setNightK('windows', v) },
-    { id: 'colorLoss', label: 'Color loss', min: 0, max: 2, def: 1, set: (v) => setNightK('colorLoss', v) },
-    { id: 'fog', label: 'Fog', min: 0, max: 3, def: 1, set: (v) => { fogK = v; applyFog(); } },
+    { id: 'mgain', label: 'Moon patches', min: 0, max: 3, def: SAVED.mgain, set: (v) => setMoonSpotGain(v) },
+    { id: 'mpaint', label: 'Moonlit paint', min: 0, max: 1, def: SAVED.mpaint, set: (v) => setMoonPaint(v) },
+    { id: 'msize', label: 'Patch size', min: 0.5, max: 3, def: SAVED.msize, set: (v) => { mspot.size = v; setMoonSpotShape(mspot.size, mspot.soft); } },
+    { id: 'msoft', label: 'Soft edges', min: 0, max: 1, def: SAVED.msoft, set: (v) => { mspot.soft = v; setMoonSpotShape(mspot.size, mspot.soft); } },
+    { id: 'moon', label: 'Moonlight', min: 0, max: 3, def: SAVED.moon, set: (v) => setNightK('moon', v) },
+    { id: 'sky', label: 'Sky fill', min: 0, max: 3, def: SAVED.sky, set: (v) => setNightK('sky', v) },
+    { id: 'lanterns', label: 'Lanterns', min: 0, max: 3, def: SAVED.lanterns, set: (v) => setNightK('lanterns', v) },
+    { id: 'windows', label: 'Windows, door', min: 0, max: 3, def: SAVED.windows, set: (v) => setNightK('windows', v) },
+    { id: 'colorLoss', label: 'Color loss', min: 0, max: 2, def: SAVED.colorLoss, set: (v) => setNightK('colorLoss', v) },
+    { id: 'fog', label: 'Fog', min: 0, max: 3, def: SAVED.fog, set: (v) => { fogK = v; applyFog(); } },
   ],
 };
 const rows = {};
@@ -114,10 +118,10 @@ function setTime(isDay) {
 }
 $('day').onclick = () => setTime(true);
 $('night').onclick = () => setTime(false);
-setSunSpots(SPOTS, 0.8);
-set('gain', 0.8);
-setMoonSpots(MOON_SPOTS, 1);
-set('mgain', 1);
+setSunSpots(SPOTS, SAVED.gain);
+set('gain', SAVED.gain);
+setMoonSpots(MOON_SPOTS, SAVED.mgain);
+set('mgain', SAVED.mgain);
 setTime(true);
 
 // ---- camera: orbit round the yard, zoom from close to the far hills ----
