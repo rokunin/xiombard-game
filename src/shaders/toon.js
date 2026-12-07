@@ -23,15 +23,25 @@ export const DAY = { value: 0 };
 // uMoonDir / uSunAz / uSunLift: where the moon and the sun are on their arcs right now (setSkyArc): the vectors are
 // MOON_DIR and SUN_AZ themselves, moved in place, so the JS twins and the shaders always agree.
 // uSpots / uSpotGain: patches of sunlight breaking through (sunSpots in the GLSL, setSunSpots below).
-const NSPOT = 24;
+const NSPOT = 24, NMSPOT = 14;
 export const SUN = { uSunMap: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunOn: { value: 0 }, uSunTexel: { value: 1 / 2048 }, uSunTime: { value: 0 }, uLightDbg: { value: 0 },
   uMoonDir: { value: MOON_DIR }, uSunAz: { value: SUN_AZ }, uSunLift: { value: 1 },
   uSpots: { value: Array.from({ length: NSPOT }, () => new THREE.Vector4()) }, uSpotGain: { value: 0 },
-  uSpotShape: { value: new THREE.Vector2(1, 0.5) }, uNightK: { value: [1, 1, 1, 1, 1] } };
+  uSpotShape: { value: new THREE.Vector2(1, 0.5) }, uNightK: { value: [1, 1, 1, 1, 1] },
+  uMoonSpots: { value: Array.from({ length: NMSPOT }, () => new THREE.Vector4()) }, uMoonSpotGain: { value: 0 }, uMoonPaint: { value: 0 },
+  uMoonSpotShape: { value: new THREE.Vector2(1, 0.7) } };
+const fillSpots = (arr, spots) => arr.forEach((v, i) => { const s = spots[i]; if (s) v.set(s.x, s.z, s.r, s.k ?? 1); else v.set(0, 0, 0, 0); });
+// Patches of moonlight by night, in places of their own: the same { x, z, r, k } as the sun's, gain = how much they
+// open the clouds and brighten the moon (0 = none, the game's default; 1 = twice the moon in a full patch).
+export function setMoonSpots(spots, gain) { fillSpots(SUN.uMoonSpots.value, spots); SUN.uMoonSpotGain.value = gain; }
+export const setMoonSpotGain = (gain) => { SUN.uMoonSpotGain.value = gain; };
+// paint: how far a surface in a moon patch shows its pale moonlit paint (0 = none, the game's default; 1 = fully)
+export const setMoonPaint = (paint) => { SUN.uMoonPaint.value = paint; };
+export const setMoonSpotShape = (size, soft) => { SUN.uMoonSpotShape.value.set(size, soft); };
 // Patches of sunlight by day: spots = [{ x, z, r, k }] (ground footprint center, radius in m, relative strength),
 // gain = how far they open the clouds (0 = none, the game's default; 1 = full sun in a patch's middle; past 1 brighter).
 export function setSunSpots(spots, gain) {
-  SUN.uSpots.value.forEach((v, i) => { const s = spots[i]; if (s) v.set(s.x, s.z, s.r, s.k ?? 1); else v.set(0, 0, 0, 0); });
+  fillSpots(SUN.uSpots.value, spots);
   SUN.uSpotGain.value = gain;
 }
 export const setSunSpotGain = (gain) => { SUN.uSpotGain.value = gain; };
@@ -202,21 +212,40 @@ float cloudCookie(vec3 w) {
 const int NSPOT = ${NSPOT};
 uniform vec4 uSpots[NSPOT]; uniform float uSpotGain;
 uniform vec2 uSpotShape; // x: radius multiplier, y: softness (0 a crisp rim .. 1 all falloff)
+// One patch's share at ground point q: sp = (x, z, radius, strength), shape = (radius multiplier, softness).
+float spotAt(vec2 q, vec4 sp, vec2 shape, float seed) {
+  if (sp.z <= 0.0) return 0.0;
+  float soft = clamp(shape.y, 0.0, 1.0), rad = sp.z * shape.x;
+  float r0 = mix(0.92, 0.0, soft), r1 = 1.0 + 0.35 * soft; // where the falloff starts and ends, in radii
+  float wob = (lgNoise(q * (2.5 / rad) + seed * 7.3) - 0.5) * 0.35; // a painted, uneven rim
+  return sp.w * (1.0 - smoothstep(r0, r1, length(q - sp.xy) / rad + wob));
+}
+// a point above the ground traced back along the light to its footprint (up to 4 m)
+vec2 spotGround(vec3 w, vec3 l) { return w.xz - min(max(w.y, 0.0), 4.0) * l.xz / max(l.y, 0.18); }
 float sunSpots(vec3 w) {
   if (uSpotGain <= 0.0) return 0.0;
-  vec3 sun = sunDir();
-  vec2 q = w.xz - min(max(w.y, 0.0), 4.0) * sun.xz / max(sun.y, 0.18);
-  float s = 0.0, soft = clamp(uSpotShape.y, 0.0, 1.0);
-  float r0 = mix(0.92, 0.0, soft), r1 = 1.0 + 0.35 * soft; // where the falloff starts and ends, in radii
-  for (int i = 0; i < NSPOT; i++) {
-    vec4 sp = uSpots[i];
-    if (sp.z <= 0.0) continue;
-    float rad = sp.z * uSpotShape.x;
-    float wob = (lgNoise(q * (2.5 / rad) + float(i) * 7.3) - 0.5) * 0.35; // a painted, uneven rim
-    float r = length(q - sp.xy) / rad + wob;
-    s += sp.w * (1.0 - smoothstep(r0, r1, r));
-  }
+  vec2 q = spotGround(w, sunDir());
+  float s = 0.0;
+  for (int i = 0; i < NSPOT; i++) s += spotAt(q, uSpots[i], uSpotShape, float(i));
   return s * uSpotGain * smoothstep(0.55, 0.9, dayK());
+}
+// Patches of moonlight by night: places of their own (setMoonSpots), traced back along the moon.
+const int NMSPOT = ${NMSPOT};
+// The night grass is painted near black, so a brighter moon alone barely shows: a patch also shows the surface in its
+// own pale, moonlit paint (moonBase, the moon's twin of lampBase). uMoonSpotGain: how much brighter the moon is
+// there; uMoonPaint: how far the paint turns moonlit.
+uniform vec4 uMoonSpots[NMSPOT]; uniform float uMoonSpotGain, uMoonPaint; uniform vec2 uMoonSpotShape;
+float gMoonPaint = 0.0; // set by rigNatural for the face being shaded, read by toonShade2
+float moonSpots(vec3 w) { // 0..~1 coverage, faded out toward dusk; no gain
+  if (uMoonSpotGain <= 0.0 && uMoonPaint <= 0.0) return 0.0;
+  vec2 q = spotGround(w, MOON);
+  float s = 0.0;
+  for (int i = 0; i < NMSPOT; i++) s += spotAt(q, uMoonSpots[i], uMoonSpotShape, float(i) + 31.0);
+  return s * (1.0 - smoothstep(0.2, 0.55, dayK()));
+}
+vec3 moonBase(vec3 base) {
+  float m = max(base.r, max(base.g, base.b));
+  return mix(base, m * vec3(1.25, 1.5, 2.1) + vec3(0.012, 0.016, 0.03), 0.8);
 }
 // Night light multipliers (setNightK; the lights.html bench): full at night, gone by dusk, so the day never changes.
 uniform float uNightK[5];
@@ -369,15 +398,18 @@ vec3 rigNatural(vec3 N, vec3 w, float lit, float mid, out float sh) {
   float rf = inHall(w, N);
   if (rf > 0.0) { sh = max(sh * (1.0 - rf * (1.0 - roofed(w))), windowSun(w, kd) * rf * mix(1.0, 0.4, artDay())); ck = mix(ck, 1.0, rf); }
   // a patch of sun is a gap in the clouds: it opens the cookie (up to full sun at 1), and past 1 brightens a little
-  float spot = sunSpots(w) * (1.0 - rf);
-  ck = mix(ck, 1.0, clamp(spot, 0.0, 1.0));
+  // a patch of moonlight opens the clouds the same way; the night's clouds dim the moon far less than the day's
+  // dim the sun, so a moon patch also brightens the moon: twice as bright in a full patch at strength 1
+  float spot = sunSpots(w) * (1.0 - rf), mcov = moonSpots(w) * (1.0 - rf), mspot = mcov * uMoonSpotGain;
+  gMoonPaint = clamp(mcov * uMoonPaint, 0.0, 1.0);
+  ck = mix(ck, 1.0, clamp(spot + mcov, 0.0, 1.0));
   vec3 fill = mix(${g3(RIG.bounce)} * mix(1.0, 0.55, smoothstep(0.0, 3.0, w.y)), ${g3(RIG.sky)}, smoothstep(0.15, 0.85, N.y * 0.5 + 0.5));
   fill += ${g3(RIG.kick)} * clamp(dot(N, normalize(vec3(-kd.x, 0.45, -kd.z))), 0.0, 1.0);
   fill *= mix(contactAO(w), 1.0, inHall(w, N)); // the seam is for the walls' feet outside
   vec3 key = rigKey() * (lit * sh * ck)
            + ${g3(RIG.spill)} * ((mid * (1.0 - lit) * (0.35 + 0.65 * sh) + lit * 3.0 * sh * (1.0 - sh)) * ck);
   key *= mix(1.0, 0.4 + 0.6 * max(dot(N, kd), 0.0), artDay());
-  key *= (1.0 + 0.5 * max(spot - 1.0, 0.0)) * nightK(0);
+  key *= (1.0 + 0.5 * max(spot - 1.0, 0.0)) * (1.0 + mspot) * nightK(0);
   fill *= nightK(1);
   // under the roof: the hall's own soft light, and the sun where it comes in through the door, the hatch and the panes
   if (rf > 0.0) {
@@ -421,7 +453,9 @@ vec3 toonShade2(vec3 base, vec3 lamp, vec3 N, vec3 w, float rimK) {
   float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * (0.35 + 0.65 * mid * (0.4 + 0.6 * sh)) * (1.0 - 0.7 * inHall(w, N));
   vec3 rimCol = (base * 1.1 + 0.035) * day3(vec3(0.62, 0.74, 1.25), vec3(1.1, 0.62, 0.6), vec3(0.62, 0.6, 0.55));
   if (uLightDbg > 0.5) { rim = 0.0; lamp = vec3(0.55); }
-  return nightEye(base) * nat + lamp * rigPractical(N, w) + rim * rimK * rimCol;
+  vec3 nb = nightEye(base);
+  if (gMoonPaint > 0.0) nb = mix(nb, moonBase(nb), gMoonPaint);
+  return nb * nat + lamp * rigPractical(N, w) + rim * rimK * rimCol;
 }
 vec3 toonShadeRim(vec3 base, vec3 N, vec3 w, float rimK) { return toonShade2(base, base, N, w, rimK); }
 vec3 toonShade(vec3 base, vec3 N, vec3 w) { return toonShadeRim(base, N, w, 1.0); }

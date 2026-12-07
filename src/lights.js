@@ -1,8 +1,9 @@
 // The light test bench (lights.html): the yard and its backdrop as the game draws them, seen from afar, with no
 // simulation, menu or network. Day / Night, and patches of sunlight scattered over the level and the hills, with
-// their strength on a slider (setSunSpots in shaders/toon.js; the game itself keeps them off).
+// their strength, size and soft edges on sliders; by night patches of moonlight in places of their own and multipliers
+// of the night light (setSunSpots, setMoonSpots, setNightK in shaders/toon.js; the game itself keeps them off).
 import { View } from './view/view.js';
-import { setSkyArc, setSunSpots, setSunSpotGain, setSunSpotShape, setNightK } from './shaders/toon.js';
+import { setSkyArc, setSunSpots, setSunSpotGain, setSunSpotShape, setNightK, setMoonSpots, setMoonSpotGain, setMoonSpotShape, setMoonPaint } from './shaders/toon.js';
 
 // Patches of sun breaking through the clouds: footprints on the ground { x, z, r: radius in m, k: relative strength }.
 // In the yard (the fence runs at +-28 m) a few meters across, on the hills beyond tens of meters.
@@ -34,6 +35,23 @@ const SPOTS = [
   { x: 40, z: 112, r: 24, k: 0.7 },
   { x: -62, z: -115, r: 22, k: 0.8 },
 ];
+// Patches of moonlight: places of their own, fewer and broader than the sun's (rare big glades of moonlight).
+const MOON_SPOTS = [
+  // the yard
+  { x: 8, z: -6, r: 7, k: 1 },          // the plots and the old stones east of them
+  { x: -14, z: -14, r: 8, k: 0.8 },     // the old stones, west
+  { x: 14, z: -20, r: 6, k: 0.9 },
+  { x: -18, z: 12, r: 7, k: 0.8 },      // the shed and the road west
+  { x: 18, z: 16, r: 6, k: 0.9 },       // the road east, by the gate
+  // the hills
+  { x: 60, z: -10, r: 26, k: 0.9 },
+  { x: -70, z: -40, r: 30, k: 0.8 },
+  { x: -10, z: -90, r: 34, k: 0.9 },
+  { x: 90, z: -90, r: 32, k: 0.7 },
+  { x: -95, z: 40, r: 28, k: 0.8 },
+  { x: 40, z: 85, r: 30, k: 0.7 },
+  { x: -50, z: 110, r: 36, k: 0.7 },
+];
 
 const view = new View(document.body);
 const $ = (id) => document.getElementById(id);
@@ -41,7 +59,7 @@ const $ = (id) => document.getElementById(id);
 // ---- the controls: one row each (label, -, slider, +, value), day ones by day, night ones by night ----
 let day = true, fogBase = 0, fogK = 1; // day or night on screen; the night fog's density as the view sets it, and the bench's multiplier
 const applyFog = () => { view.scene.fog.density = fogBase * (day ? 1 : fogK); };
-const spot = { size: 1.6, soft: 0.7 };
+const spot = { size: 1.6, soft: 0.7 }, mspot = { size: 1.4, soft: 0.5 };
 const CONTROLS = {
   dayCtl: [
     { id: 'gain', label: 'Sun patches', min: 0, max: 2, def: 0.8, set: (v) => setSunSpotGain(v) },
@@ -49,6 +67,10 @@ const CONTROLS = {
     { id: 'soft', label: 'Soft edges', min: 0, max: 1, def: spot.soft, set: (v) => { spot.soft = v; setSunSpotShape(spot.size, spot.soft); } },
   ],
   nightCtl: [
+    { id: 'mgain', label: 'Moon patches', min: 0, max: 3, def: 1, set: (v) => setMoonSpotGain(v) },
+    { id: 'mpaint', label: 'Moonlit paint', min: 0, max: 1, def: 0.8, set: (v) => setMoonPaint(v) },
+    { id: 'msize', label: 'Patch size', min: 0.5, max: 3, def: mspot.size, set: (v) => { mspot.size = v; setMoonSpotShape(mspot.size, mspot.soft); } },
+    { id: 'msoft', label: 'Soft edges', min: 0, max: 1, def: mspot.soft, set: (v) => { mspot.soft = v; setMoonSpotShape(mspot.size, mspot.soft); } },
     { id: 'moon', label: 'Moonlight', min: 0, max: 3, def: 1, set: (v) => setNightK('moon', v) },
     { id: 'sky', label: 'Sky fill', min: 0, max: 3, def: 1, set: (v) => setNightK('sky', v) },
     { id: 'lanterns', label: 'Lanterns', min: 0, max: 3, def: 1, set: (v) => setNightK('lanterns', v) },
@@ -94,6 +116,8 @@ $('day').onclick = () => setTime(true);
 $('night').onclick = () => setTime(false);
 setSunSpots(SPOTS, 0.8);
 set('gain', 0.8);
+setMoonSpots(MOON_SPOTS, 1);
+set('mgain', 1);
 setTime(true);
 
 // ---- camera: orbit round the yard, zoom from close to the far hills ----
@@ -137,4 +161,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__lights = { view, cam, set, setGain: (v) => set('gain', v), setTime, SPOTS }; // for scripted shots
+window.__lights = { view, cam, set, setGain: (v) => set('gain', v), setTime, SPOTS, MOON_SPOTS }; // for scripted shots
