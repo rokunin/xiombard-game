@@ -10,7 +10,7 @@ const MOOD_FORCED = (() => { const m = new URLSearchParams(location.search).get(
 import { buildOddity } from './models/oddities.js';
 import { buildWorld } from './world.js';
 import { createGraves } from './graves.js';
-import { PLOTS, PLOT_HALF, insideMorgue, RITES } from '../shared/layout.js';
+import { PLOTS, PLOT_HALF, insideMorgue, MORGUE, RITES } from '../shared/layout.js';
 import { CP, crewRig } from '../shared/crew.js';
 import { zombieRig } from '../shared/zombies.js';
 import { corpseRig } from '../shared/corpses.js';
@@ -426,12 +426,18 @@ export class View {
       const chest = me.groups[CP.body].position;
       this.camTarget.lerp(new THREE.Vector3(chest.x, chest.y + 0.55, chest.z), 1 - Math.exp(-dt * 12));
       const cp = Math.cos(look.pitch), dir = new THREE.Vector3(Math.sin(look.yaw) * cp, -Math.sin(look.pitch), Math.cos(look.yaw) * cp);
-      // pull the camera in if the truck is between it and the player
+      // pull the camera in if the truck is between it and the player, or a wall of the morgue: from inside it stays
+      // within the walls unless it is up over their tops (the roof hides then), from outside it never goes into them.
+      // (A digger knocked down in first person falls back to this camera: indoors it flew out through the wall.)
       const truck = this.order.find((e) => e.kind === 'truck');
+      const indoors = insideMorgue(this.camTarget.x, this.camTarget.z);
       let dist = 4.6;
       const pos = new THREE.Vector3();
       for (let d = 0.8; d <= 4.6; d += 0.2) {
         pos.copy(this.camTarget).addScaledVector(dir, -d);
+        if (pos.y < MORGUE.h + 0.3 && (indoors ? !insideMorgue(pos.x, pos.z, 0.3) : insideMorgue(pos.x, pos.z, -0.35))) {
+          dist = Math.max(0.5, d - 0.3); break;
+        }
         if (truck) {
           const t = truck.groups[0].position;
           if (Math.abs(pos.x - t.x) < 3.3 && Math.abs(pos.z - t.z) < 1.35 && pos.y < 2.7) { dist = Math.max(0.8, d - 0.3); break; }
