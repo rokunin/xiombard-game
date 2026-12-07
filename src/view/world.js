@@ -80,6 +80,13 @@ export function buildWorld(scene) {
   }
   for (let i = 0; i < 5; i++) shrooms.push([sh.x - sh.hx - 0.15 + R.range(-0.1, 0.1), sh.z - sh.hz + 0.3 + i * 0.12, R.range(0.6, 1.3)]);
   carpenterParts(batch.sub(M([CARPENTER.x, 0, CARPENTER.z], [0, 0.08, 0])));
+  { // the workshop: a lean-to against the morgue's west wall over the workbench, on two crooked posts
+    const x0 = -13.1, x1 = -17.6, z0 = 6.0, z1 = 9.9, ax = add;
+    for (const z of [z0 + 0.1, z1 - 0.1]) ax(G.box, MAT.woodDark, M([x1 + 0.1, 1.2, z], [0, 0, (z > 8 ? 1 : -1) * 0.03], [0.16, 2.4, 0.16]), 0.014);
+    ax(G.box, MAT.boardDark, M([x1 + 0.1, 2.38, (z0 + z1) / 2], [0, 0, 0], [0.18, 0.14, z1 - z0]), 0.014);
+    const run = x0 - x1, a = Math.atan2(0.55, run);
+    ax(G.box, MAT.board, M([(x0 + x1) / 2, 2.62, (z0 + z1) / 2], [0, 0, a], [Math.hypot(run, 0.55) + 0.3, 0.07, z1 - z0 + 0.3]), 0.016);
+  }
   coffinLidParts(add, M([CARPENTER.x + 0.05, 0.91, sh.z - sh.hz - 0.36], [0.3, 0.12, 0.04]));
 
   // wrought-iron fence: spear bars swag between stone posts; gateways where the road crosses

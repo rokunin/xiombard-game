@@ -32,7 +32,8 @@ function corpseLook(seed) {
 }
 
 // What a body wears. Bodies arrive in a plain shroud; the delivery note asks for one of OUTFITS (layout.js).
-// Clothes in this art style are the hat, scarf, mittens, legs and boots, so an outfit is a look override.
+// An outfit is a look override: the hat, scarf, mittens, legs and boots, and `suit`, the garment painted over the
+// body itself ([kind, color, second color]: see uSuit in chars/material.js), so a tuxedo reads as a tuxedo.
 function dressLook(base, outfit, tagged) {
   const L = { ...base, colors: { ...base.colors } }, c = L.colors;
   const [yH, rH] = L.head, [yB, , yN, rN] = L.bean;
@@ -41,22 +42,27 @@ function dressLook(base, outfit, tagged) {
     case 'tux':
       Object.assign(L, { hat: tall, hat2: [1, 0.065, 0.016, 0.035], scarf: [yN - 0.05, rN + 0.02, 0.03, 0.2] });
       Object.assign(c, { hat: '#1e1a26', band: '#9a1d34', scarf: '#1e1a26', mitten: '#f2eee6', leg: '#2a2633', boot: '#1e1a26' });
+      L.suit = [1, '#1e1a26', '#f2eee6']; // black jacket, white shirt front, a red bow tie
       break;
     case 'sailor':
       Object.assign(L, { hat: cap, hat2: [0, 0.05, 0.006, 0], scarf });
       Object.assign(c, { hat: '#f2eee2', band: '#2c3e70', scarf: '#2c3e70', mitten: '#f2eee2', leg: '#2c3e70', boot: '#f2eee2' });
+      L.suit = [2, '#f2eee2', '#2c3e70']; // white blouse, navy square collar with a white stripe, a red knot
       break;
     case 'clown':
       Object.assign(L, { hat: [yH + rH * 0.65, rH * 1.25, rH * 0.6, 0.24], hat2: [0, 0.05, 0.006, 0], scarf: [yN - 0.05, rN + 0.05, 0.07, 0.42] });
       Object.assign(c, { hat: '#f0c23a', band: '#d8433a', scarf: '#f4efe4', mitten: '#f4efe4', leg: '#d8433a', boot: '#d8433a', nose: '#d8433a' });
+      L.suit = [3, '#f4efe4', '#d8433a']; // a white smock with big red, yellow and blue polka dots and pompom buttons
       break;
     case 'gown':
       Object.assign(L, { hat: tall, hat2: [1, 0.09, 0.012, 0.03], scarf });
       Object.assign(c, { hat: '#6b3a7a', band: '#e9d9f0', scarf: '#7d4a8c', mitten: '#e9d9f0', leg: '#6b3a7a', boot: '#3a2a40' });
+      L.suit = [4, '#6b3a7a', '#e9d9f0']; // a long purple gown in folds, a lace neckline and a pale sash
       break;
     case 'pajamas':
       Object.assign(L, { hat: [yH + rH * 0.65, rH * 1.25, rH * 0.7, 0.26], hat2: [0, 0.05, 0.006, 0], scarf: null });
       Object.assign(c, { hat: '#5d6f8c', band: '#e8e2d4', mitten: c.skin, leg: '#5d6f8c', boot: '#e8e2d4' });
+      L.suit = [5, '#e8e2d4', '#5d6f8c']; // cream and blue stripes, a collar and buttons down the front
       break;
     default: // shroud
       Object.assign(L, { hat: null, scarf: null });

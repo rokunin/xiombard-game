@@ -155,7 +155,11 @@ export function buildHammer() {
   put(kit, new THREE.BoxGeometry(0.12, 0.07, 0.065), { c: IRON, mot: 0.3, pos: [0.015, 0.34, 0] }); // the head
   put(kit, new THREE.CylinderGeometry(0.045, 0.04, 0.07, 10), { c: IRON, mot: 0.3, pos: [0.105, 0.34, 0], rot: [0, 0, Math.PI / 2] }); // the round face
   put(kit, new THREE.CylinderGeometry(0.048, 0.048, 0.012, 10), { c: '#9a98a8', mot: 0.2, pos: [0.144, 0.34, 0], rot: [0, 0, Math.PI / 2] }); // its worn striking surface
-  for (const z of [-0.018, 0.018]) put(kit, new THREE.ConeGeometry(0.016, 0.11, 5), { c: IRON, mot: 0.3, pos: [-0.085, 0.315, z], rot: [0, 0, 1.15] }); // the split claw
+  // the split claw: two short tines bending back and down from the head
+  for (const z of [-0.017, 0.017]) {
+    put(kit, new THREE.BoxGeometry(0.05, 0.022, 0.016), { c: IRON, mot: 0.3, pos: [-0.065, 0.335, z], rot: [0, 0, -0.25] });
+    put(kit, new THREE.BoxGeometry(0.045, 0.018, 0.014), { c: IRON, mot: 0.3, pos: [-0.1, 0.315, z], rot: [0, 0, -0.75] });
+  }
   finish(kit, s, 0.009);
   return s;
 }

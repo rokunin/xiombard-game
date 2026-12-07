@@ -5,7 +5,7 @@ import { corpseRig, limpRots, REST_ROTS, COFFIN_ROTS } from '../shared/corpses.j
 import { ZOMBIES, ZTYPE, Z_WALKERS, Z_DRAGGER, Z_DOGS, Z_ODD, zombieRig, zombiePose } from '../shared/zombies.js';
 import {
   PLOTS, PLOT_HALF, PLOT_MAX_DEPTH, PLOT_MIN_DEPTH, COFFIN, TRUCK, TRUCK_STOP_X, TRUCK_START_X,
-  ROAD_Z, FENCE, ROAD_HALF, SPAWN, staticBoxes,
+  ROAD_Z, FENCE, ROAD_HALF, SPAWN, CARPENTER, staticBoxes,
   MORGUE, OUTFITS, outfitLabel, RITES, riteLabel, CANDLES, MAX_CANDLES, candleLabel, NOTE, ODDITIES, ODD_CHANCE, WINDOW_LABEL, NAIL_COST, insideMorgue, atStation, FENCE_SECTIONS, FENCE_HP, fenceSectionAt, TRAPS, TRAP_DUR,
   GATES, GATE_HALF, gateNear, ZOMBIE_SPAWNS, PLOT_ROWS,
 } from '../shared/layout.js';
@@ -129,6 +129,7 @@ export class Sim {
     this.traps = TRAPS.map(([x, z]) => ({ x, z, dur: TRAP_DUR, armed: true, rearm: 0 }));
     // the two road gates: open by day, a body across the opening by night (see updateGates)
     this.gates = GATES.map((g) => ({ ...g, hp: TUNING.gateHp, open: true, body: null, work: 0, patches: 0, bashSfx: 0 }));
+    this.coffinStock = TUNING.coffinStock + 1; // one of them goes straight onto the stock table
     this.restockCoffin(true);
     // the first hearse sets off a moment after the start, once the crew is in (its load depends on how many play)
   }
@@ -1429,6 +1430,20 @@ export class Sim {
     this.emit('toast', { text: this.noDelivery ? 'NO DELIVERY TODAY. Tomorrow brings them all!' : 'Deliveries are back on for today', pos, big: true });
   }
 
+  // A coffin on the belt: slides from the slot to the middle of the table in BELT_TIME, then lands as an ordinary coffin.
+  updateBelt() {
+    for (const c of this.ents) {
+      if (c.kind !== 'coffin' || !c.belt) continue;
+      const b = c.body, k = Math.min(1, (this.time - c.belt.t) / 2.4), S = MORGUE.stock;
+      b.position.set(S.x, S.top + COFFIN.hy + 0.03, c.belt.z0 + (c.belt.z1 - c.belt.z0) * k);
+      b.velocity.set(0, 0, k < 1 ? (c.belt.z1 - c.belt.z0) / 2.4 : 0);
+      if (k >= 1) {
+        c.belt = null;
+        b.type = CANNON.Body.DYNAMIC; b.mass = 25; b.updateMassProperties(); b.collisionFilterMask = ALL; b.velocity.setZero(); b.wakeUp();
+        this.emit('sfx', { name: 'thud', pos: [S.x, S.top + 0.3, S.z] });
+      }
+    }
+  }
   // The coffin waiting on the stock table, if any.
   stockCoffin() {
     const S = MORGUE.stock;
@@ -1441,14 +1456,40 @@ export class Sim {
   // A fresh coffin comes in from the stockroom whenever the stock table is clear.
   restockCoffin(quiet = false) {
     const S = MORGUE.stock;
-    if (this.stockCoffin() || this.ents.filter((e) => e.kind === 'coffin').length >= 8) return;
+    if (this.coffinStock <= 0 || this.stockCoffin() || this.ents.filter((e) => e.kind === 'coffin').length >= 8) return;
     const onTable = (q) => Math.abs(q.x - S.x) < S.hx + 0.3 && Math.abs(q.z - S.z) < S.hz + 0.3 && q.y > S.top - 0.3;
     if (this.ents.some((e) => (e.kind === 'digger' && onTable(this.feet(e))) || (e.kind === 'corpse' && onTable(e.bodies[0].position)))) return;
-    this.spawnCoffin(S.x, S.top + 0.02, S.z, S.hx > S.hz ? Math.PI / 2 : 0);
-    if (quiet) return;
-    this.emit('sfx', { name: 'thud', pos: [S.x, S.top + 0.3, S.z] });
-    this.emit('toast', { text: 'A coffin from the stockroom', pos: [S.x, S.top + 1.2, S.z] });
+    this.coffinStock--;
+    if (quiet) { this.spawnCoffin(S.x, S.top + 0.02, S.z, Math.PI / 2); return; }
+    // it rides in on the belt: out of the slot in the south wall, across the rollers onto the table
+    const c = this.spawnCoffin(S.x, S.top + 0.03, MORGUE.z0 - 0.62, Math.PI / 2);
+    c.body.type = CANNON.Body.KINEMATIC; c.body.collisionFilterMask = 0; c.body.updateMassProperties();
+    c.belt = { t: this.time, z0: MORGUE.z0 - 0.62, z1: S.z };
+    this.emit('sfx', { name: 'shutter', pos: [S.x, S.top + 0.3, MORGUE.z0] });
+    this.emit('toast', { text: 'A coffin rides in on the belt', pos: [S.x, S.top + 1.2, S.z] });
   }
+  // The workbench in the carpenter's corner by the shed: E opens it, and the digger hammers a coffin together to the
+  // beat (the timing game runs on that player's screen, main.js: runQte). The result comes back in the input (qk/qv:
+  // how many beats were hit); enough of them and a coffin goes into the stockroom, to come out on the stock table.
+  atBench(p) { const q = p.body.position; return !p.rag && !p.grab && Math.hypot(q.x - CARPENTER.x, q.z - CARPENTER.z) < 1.9; }
+  openBench(p) {
+    p.craft = { t: this.time };
+    this.emit('sfx', { name: 'grab', pos: [CARPENTER.x, 1, CARPENTER.z] });
+  }
+  finishBench(p, hits) {
+    if (!p.craft) return;
+    p.craft = null;
+    const pos = [CARPENTER.x, 1.8, CARPENTER.z];
+    if (hits >= TUNING.craftHits) {
+      this.coffinStock++;
+      this.emit('toast', { text: `A coffin! It goes onto the belt (${this.coffinStock} waiting)`, pos, big: true });
+      this.emit('sfx', { name: 'bury', pos });
+    } else {
+      this.emit('toast', { text: `Botched it (${hits}/${TUNING.craftNotes} in time). Try again`, pos });
+      this.emit('sfx', { name: 'thud', pos });
+    }
+  }
+  checkBench(p) { if (p.craft && !this.atBench(p)) p.craft = null; }
   // E in the morgue: take a body in at the hatch, write the name tag at the registry desk, choose an outfit at the
   // dressing table. False when none of that applies, so the usual grab / shovel swing happens.
   // The next body comes through the hatch only onto a clear intake table: with one lying there, E picks it up.
@@ -1484,6 +1525,13 @@ export class Sim {
     if (this.truck.state === 'wait' && this.atHatch(p) && this.cargoInBed().length) {
       const on = this.bodiesOn(MORGUE.table)[0];
       return on ? `E: pick up ${on.name} · the next one comes in when the table is clear` : 'E: take the body in through the hatch';
+    }
+    if (p.craft) return 'Hammer to the beat: 1-4 or Q W E R as each nail reaches the line · X: stop';
+    if (this.atBench(p)) return `E: build a coffin at the workbench (${this.coffinStock} waiting for the belt)`;
+    {
+      const S = MORGUE.stock, q = p.body.position;
+      if (!this.stockCoffin() && insideMorgue(q.x, q.z) && Math.abs(q.x - S.x) < S.hx + 1 && Math.abs(q.z - S.z) < S.hz + 1.2)
+        return this.coffinStock > 0 ? 'A coffin is on its way, on the belt' : 'No coffins left: build one at the workshop (the doorway in the west wall)';
     }
     if (this.nearStation(p, MORGUE.desk)) {
       const reg = this.stationBody(p, MORGUE.desk);
@@ -1887,7 +1935,7 @@ export class Sim {
       if (p.grab.ent.kind === 'item' && ODDITIES[p.grab.ent.look].h[0] > 0.5) return 2;
       return 1;
     }
-    if (p.digging || p.choose || p.naming || p.chant || p.charm >= 0 || p.candle != null) return 1;
+    if (p.digging || p.craft || p.choose || p.naming || p.chant || p.charm >= 0 || p.candle != null) return 1;
     return 0;
   }
   // A bite may infect (BITE_INFECT). Only the one bitten is told (their own HUD: the state carries `inf`, the screen
@@ -2102,6 +2150,7 @@ export class Sim {
     this.updateGates(h);
     this.updateTruck(h);
     this.updateTraps();
+    this.updateBelt();
     for (const e of [...this.ents]) if (e.z) this.updateWalker(e, h);
     for (const e of this.ents) if (e.kind === 'digger') this.updatePlayer(e, h);
     for (const e of this.ents) if (e.kind === 'digger' && e.grab) this.updateHand(e, h);
@@ -2115,7 +2164,7 @@ export class Sim {
   }
 
   updatePlayer(p, h) {
-    const inp = p.input, last = p.last || (p.last = { g: inp.g, th: inp.th, fl: inp.fl, pk: inp.pk, us: inp.us, wk: inp.wk });
+    const inp = p.input, last = p.last || (p.last = { g: inp.g, th: inp.th, fl: inp.fl, pk: inp.pk, us: inp.us, wk: inp.wk, qk: inp.qk });
     if (inp.us !== last.us) { last.us = inp.us; this.unstick(p); }
     if (inp.fl !== last.fl) {
       last.fl = inp.fl;
@@ -2182,19 +2231,21 @@ export class Sim {
       if (wk && this.windows[wk].state === 'closed') this.ringBell(wk); // a shut window: E rings its bell (even with your hands full)
       else if (p.grab) this.drop(p, true);
       else if (p.candle != null) this.candleKey(p); // the candle choice is open: light them
+      else if (!p.craft && this.atBench(p) && !this.whackable(p).length) this.openBench(p); // the workbench: build a coffin
       else if (this.whackable(p).length || this.threatened(p)) this.whack(p);
       else if (!this.morgueKey(p)) { if (this.findGrab(p)) this.grab(p); else if (!this.candleKey(p) && inp.tc) this.whack(p); } // on a touch screen GRAB swings too
     }
     // the mouse's left button only swings the shovel (picking up and putting down is E's: no more grabbing by mistake)
     if (inp.wk !== last.wk) { last.wk = inp.wk; if (!p.grab && !p.choose && !p.naming && p.candle == null && p.charm < 0 && !this.digZone(p)) this.whack(p); }
     if (!p.swingHit && this.time - p.swingT >= SWING_TIME * 0.35) this.landWhack(p);
-    if (inp.th !== last.th) { last.th = inp.th; if (p.choose) p.choose = null; else if (p.naming) p.naming = null; else if (p.candle != null) p.candle = null; else if (p.charm >= 0) this.putCharmsBack(p); else this.throwHeld(p); }
+    if (inp.th !== last.th) { last.th = inp.th; if (p.choose) p.choose = null; else if (p.naming) p.naming = null; else if (p.craft) p.craft = null; else if (p.candle != null) p.candle = null; else if (p.charm >= 0) this.putCharmsBack(p); else this.throwHeld(p); }
     if (p.candle != null) this.readCandleInput(p);
     // the charm in hand: cw is the client's pick (wheel, keys 1-4 or a tap); not while a blessing is under way
     if (p.charm >= 0 && !p.chant && Number.isFinite(inp.cw)) p.charm = ((Math.round(inp.cw) % RITES.length) + RITES.length) % RITES.length;
     if (p.chant) this.updateChant(p);
     // a pick from the outfit choice: pk counts the picks, pv is the outfit (index into OUTFITS)
     if (inp.pk !== last.pk) { last.pk = inp.pk; if (p.choose) this.pickOutfit(p, inp.pv); else if (p.naming) this.pickName(p, inp.pv); }
+    if (inp.qk !== last.qk) { last.qk = inp.qk; this.finishBench(p, +inp.qv || 0); } // the workbench's result
 
     if (p.digging) this.doWork(p, h); // dig, fill, close a lid, nail it, repair
     else { p.tool = null; p.work = 0; }
@@ -2321,7 +2372,7 @@ export class Sim {
     // a fresh coffin comes in from the stockroom whenever the stock table is clear
     if (Math.floor(this.time / 2) !== Math.floor((this.time - h) / 2)) this.restockCoffin();
     if (Math.floor(this.time * 5) !== Math.floor((this.time - h) * 5)) {
-      for (const e of this.ents) if (e.kind === 'digger') { this.checkWardrobe(e); this.checkNames(e); this.checkCharms(e); this.checkCandles(e); e.hint = this.hintFor(e); e.card = e.rag ? null : this.cardFor(e); if (e.card) e.memo = e.card; }
+      for (const e of this.ents) if (e.kind === 'digger') { this.checkWardrobe(e); this.checkNames(e); this.checkBench(e); this.checkCharms(e); this.checkCandles(e); e.hint = this.hintFor(e); e.card = e.rag ? null : this.cardFor(e); if (e.card) e.memo = e.card; }
     }
   }
 
@@ -2389,12 +2440,13 @@ export class Sim {
       : 'Hand it in at Lost & Found or Police! (office) · or bury it quietly for cash';
     if (p.grab) {
       if (p.grab.coffin) return this.holders(p.grab.ent) > 1 ? 'Teamwork! Walk in file and drop it into a dug grave.' : 'Heavy! Stand still to rest, or get a friend on the other end.';
+      if (p.grab.ent.kind === 'note') return 'Reading their note · E to put it down · N keeps it on screen';
       return 'Lay them in a coffin · E to drop · Right-click to throw';
     }
     if (this.whackable(p).length) return 'Click to whack!';
     const m = this.morgueHint(p);
     if (m) return m;
-    if (p.candle != null) return 'Candles: 1-3 color · wheel: how many · E: light them · Q: cancel';
+    if (p.candle != null) return 'Candles: wheel to choose · E to confirm, step by step · Q: back';
     const sp = !p.grab && this.stonePlot(p);
     if (sp && !this.findGrab(p)) return sp.candles ? `Candles burn for ${sp.name} · E to change them` : `E: light candles for ${sp.name}`;
     const w = this.workTarget(p);
@@ -2412,7 +2464,8 @@ export class Sim {
     this._pose.carry = p.grab ? (p.grab.coffin ? (this.holders(p.grab.ent) > 1 ? 'coffin2' : 'coffin') : 'corpse') : null;
     this._pose.hold = p.grab ? this.mittenSpots(p) : null;
     this._pose.dig = p.digging; this._pose.air = !p.grounded;
-    this._pose.swing = this.swinging(p) ? (this.time - p.swingT) / SWING_TIME : this.hammering(p) ? (this.time - p.hammerT) / TUNING.hammerEvery : 0;
+    this._pose.swing = this.swinging(p) ? (this.time - p.swingT) / SWING_TIME : this.hammering(p) ? (this.time - p.hammerT) / TUNING.hammerEvery
+      : p.craft ? ((this.time - p.craft.t) / TUNING.craftBeat) % 1 : 0; // at the workbench: a blow on every beat
     this._pose.charm = p.charm >= 0; this._pose.chant = p.chant ? this.time - p.chant.t0 : 0;
     return crewPose(crewRig(p.look), this._root, this._pose, out);
   }
@@ -2457,7 +2510,7 @@ export class Sim {
     const ev = this.events;
     this.events = [];
     return {
-      score: this.score, buried: this.buried, cash: this.cash, quota: [this.today, this.dayTotal()], nodel: this.noDelivery ? 1 : 0,
+      score: this.score, buried: this.buried, cash: this.cash, coffins: this.coffinStock, quota: [this.today, this.dayTotal()], nodel: this.noDelivery ? 1 : 0,
       // per gate: HP, open (1) or shut, boards nailed on so far, repair progress 0..1
       gates: this.gates.map((g) => [Math.round(g.hp), g.open ? 1 : 0, g.patches, +(g.work / TUNING.gateRepairTime).toFixed(2)]),
       // the game is lost: [days survived, bodies buried, why] once the moment has passed (TUNING.defeatDelay)
@@ -2489,12 +2542,12 @@ export class Sim {
         choose: e.choose ? 1 : 0, card: e.card || null, // choose: the outfit choice is open
         nm: e.naming ? e.naming.names : null, // the registry desk's choice of names is open
         memo: e.card ? null : e.memo || null, // the last note this digger saw (shown on demand with the note key)
-        sw: this.swinging(e) || this.hammering(e) ? 1 : 0, hm: e.digging && (e.tool === 'nail' || e.tool === 'repair') ? 1 : 0, busy: e.grab || e.charm >= 0 ? 1 : 0,
+        sw: this.swinging(e) || this.hammering(e) ? 1 : 0, hm: (e.digging && (e.tool === 'nail' || e.tool === 'repair')) || e.craft ? 1 : 0, qte: e.craft ? 1 : 0, hold: e.grab ? e.grab.ent.id : 0, busy: e.grab || e.charm >= 0 ? 1 : 0,
         cnd: e.candle != null ? [e.cc, e.cn, this.plots[e.candle].name] : null, // the candle choice: color index, count, whose grave
         inf: e.infected ? 1 : 0, // bitten and infected (shown only on that player's own screen)
         mood: this.moodOf(e),   // the face they pull: 0 calm, 1 focused, 2 straining, 3 angry
         ch: e.charm ?? -1, chant: e.chant ? 1 : 0, // the charm in hand (index into RITES, -1 none), humming the blessing
-        grip: e.grab && !(e.grab.coffin && this.holders(e.grab.ent) > 1) ? +Math.max(0, e.grab.grip).toFixed(2) : -1, // two on a coffin: nothing to lose
+        grip: e.grab && e.grab.ent.kind !== 'note' && !(e.grab.coffin && this.holders(e.grab.ent) > 1) ? +Math.max(0, e.grab.grip).toFixed(2) : -1, // two on a coffin: nothing to lose
       })),
       ev,
     };

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { lightingGLSL, dayGLSL, MOON_DIR, DAY, dayColor, shareLight } from '../shaders/toon.js';
+import { lightingGLSL, dayGLSL, MOON_DIR, DAY, dayColor, shareLight, GLOOM } from '../shaders/toon.js';
 import { groundGLSL } from '../shaders/ground.js';
 import { noise } from '../shaders/noise.glsl.js';
 import { rng } from '../shared/rng.js';
@@ -95,6 +95,9 @@ const baseVert = /* glsl */ `
     #include <fog_vertex>
   }`;
 const lin = (hex) => new THREE.Color(hex);
+// every backdrop material's fog cap by day ([material, cap]); at night (with GLOOM) the caps rise to 1, so the fog
+// hides the hills and the ridges, except for what is marked m.userData.nightFog (the chapel and its lights)
+const fogCaps = [];
 // color uniforms that follow the day: [uniform value, [night, dusk, day]]
 const dayColors = [];
 const dc = (hex) => { const c = lin(hex[0]); dayColors.push([c, hex]); return c; };
@@ -105,6 +108,7 @@ function mat(frag, uniforms, extra = {}) {
   });
   shareLight(m); // shared day/night uniform (see toon.js)
   m.userData.noShadow = true;
+  if (uniforms.uFogMax) fogCaps.push([m, uniforms.uFogMax.value]); // see setDay: the night fog swallows the backdrop
   // merge clones values: re-link the day-following colors so setDay can update them in place
   for (const [k, u] of Object.entries(uniforms)) if (u.value && u.value.isColor && dayColors.some(([c]) => c === u.value)) m.uniforms[k].value = u.value;
   if (uniforms.uTime) m.uniforms.uTime = uniforms.uTime; // the shared clock, also cloned by merge
@@ -526,6 +530,7 @@ export function buildBackdrop(scene) {
       parts.push(g);
     });
     const pm = mat(propFrag, { uFogMax: { value: 0.5 }, uHaze: { value: dc(['#4a4266', '#7a5070', '#c0c4b0']) } }, { vertexColors: true, defines: { STRIPE: 1 } });
+    pm.userData.nightFog = 0.3; // the chapel stands clear over the night fog
     group.add(new THREE.Mesh(mergeGeometries(parts), pm));
     // windows: arched quads just proud of the walls
     const wr = rng(31);
@@ -646,6 +651,7 @@ export function buildBackdrop(scene) {
   {
     const g = mergeGeometries(winGeos);
     const m = mat(windowFrag, { uFogMax: { value: 0.3 }, uTime }, { defines: { PHASE: 1 }, side: THREE.DoubleSide });
+    m.userData.nightFog = 0.12; // its windows and the lanterns up the path glow through
     group.add(new THREE.Mesh(g, m));
   }
 
@@ -673,6 +679,8 @@ export function buildBackdrop(scene) {
     },
     setDay(k) {
       for (const [c, hex] of dayColors) dayColor(hex, k, c);
+      const night = GLOOM * (1 - smooth(0.15, 0.6, k));
+      for (const [m, cap] of fogCaps) m.uniforms.uFogMax.value = cap + ((m.userData.nightFog ?? 1) - cap) * night;
       // thinner mist by day
       for (const m of mists) m.material.uniforms.uAlpha.value = m.userData.alpha * (1 - 0.45 * Math.min(1, Math.max(0, k)));
     },

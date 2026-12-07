@@ -9,6 +9,7 @@ import { drawCharm } from './view/models/charms.js';
 import { createBots } from './sim/bots.js';
 import { warmUp } from './view/warmup.js';
 import { setSkyArc } from './shaders/toon.js';
+import { TUNING } from './shared/tuning.js';
 
 const $ = (id) => document.getElementById(id);
 // which build is this? Shown at the bottom edge, on the menu and in the game (see build-info.js); the middle of the
@@ -73,11 +74,25 @@ const pickCharm = (i) => { input.cw = ((i % RITES.length) + RITES.length) % RITE
 // cc/cn: the candles I want at a headstone (color index into CANDLES, how many), applied while the candle choice is open
 let myCandles = null; // [color, count, name] from the host while my candle choice is open
 const setCandles = (c, n) => { input.cc = Math.max(0, Math.min(CANDLES.length - 1, c)); input.cn = Math.max(1, Math.min(MAX_CANDLES, n)); };
+// The candles are chosen one step after the other: first the color, then how many. The wheel moves the highlight in
+// the step at hand, E / Enter / a click confirms it (the second confirm lights them), Q goes back a step (from the
+// first it cancels). Keys 1-3 take a color and move on; keys 1-4 then take a count.
+let candleStep = 0;
+const wrap = (v, n) => ((v % n) + n) % n;
+function candleConfirm() {
+  if (!myCandles) return;
+  if (candleStep === 0) { candleStep = 1; renderCandles({ cnd: myCandles }); }
+  else input.g++; // light them
+}
 addEventListener('wheel', (e) => {
   if (!playing || !e.deltaY) return;
   if (choosing && choiceN) moveChoice(Math.sign(e.deltaY)); // the outfit or name choice: the wheel moves the highlight
   else if (myCharm >= 0) pickCharm(myCharm + Math.sign(e.deltaY));
-  else if (myCandles) setCandles(myCandles[0], myCandles[1] - Math.sign(e.deltaY)); // wheel up: one more
+  else if (myCandles) { // the step at hand: the color, then how many (wheel up: one more)
+    const d = Math.sign(e.deltaY);
+    if (candleStep === 0) setCandles(wrap(myCandles[0] + d, CANDLES.length), myCandles[1]);
+    else setCandles(myCandles[0], 1 + wrap(myCandles[1] - 1 - d, MAX_CANDLES));
+  }
 }, { passive: true });
 let playing = false;
 const SENS = 0.0024;
@@ -89,9 +104,12 @@ addEventListener('keydown', (e) => {
   // Esc: the menu. With the mouse locked the browser takes that Esc to free the pointer, and the menu opens from
   // pointerlockchange below; otherwise it toggles here. Closing it with Esc locks the mouse again.
   if (e.code === 'Escape') { if (ui.open) { ui.close(); lockPointer(); } else ui.show(); return; }
+  if (qte && qteKey(e.code)) return; // the workbench's timing game has the keys while it runs
   if (e.code === 'KeyN') { notePinned = !notePinned; lastCard = ''; }
   keys.add(e.code);
   if (choosing && choiceN && (e.code === 'KeyE' || e.code === 'Enter')) { pickOutfit(choiceSel); return; } // take the highlighted one
+  if (myCandles && (e.code === 'KeyE' || e.code === 'Enter')) { candleConfirm(); return; } // confirm this step of the candles
+  if (myCandles && candleStep === 1 && e.code === 'KeyQ') { candleStep = 0; renderCandles({ cnd: myCandles }); return; } // back to the color
   if (e.code === 'KeyE') input.g++;
   if (e.code === 'KeyQ') input.th++;
   if (e.code === 'KeyR') input.fl++;
@@ -99,7 +117,8 @@ addEventListener('keydown', (e) => {
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   if (digit && choosing && +digit[1] <= choiceN) pickOutfit(+digit[1] - 1); // an outfit or a name: the host knows which choice is open
   else if (digit && myCharm >= 0 && +digit[1] <= RITES.length) pickCharm(+digit[1] - 1);
-  else if (digit && myCandles && +digit[1] <= CANDLES.length) setCandles(+digit[1] - 1, myCandles[1]);
+  else if (digit && myCandles && candleStep === 0 && +digit[1] <= CANDLES.length) { setCandles(+digit[1] - 1, myCandles[1]); candleStep = 1; }
+  else if (digit && myCandles && candleStep === 1 && +digit[1] <= MAX_CANDLES) setCandles(myCandles[0], +digit[1]);
   if (e.code === 'KeyH') ui.toggleHelp();
   if (e.code === 'KeyV') setFirstPerson(!view.firstPerson);
   if (e.code === 'Space') e.preventDefault();
@@ -118,6 +137,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (ui.open) { ui.close(); lockPointer(); return; } // a click on the game resumes
   if (document.pointerLockElement !== canvas) { lockPointer(); return; }
   if (e.button === 0 && choosing && choiceN) { pickOutfit(choiceSel); return; } // a click takes the highlighted one
+  if (e.button === 0 && myCandles) { candleConfirm(); return; } // a click confirms this step of the candles
   if (e.button === 0) { input.wk++; lmbHeld = true; } // left click: swing the shovel (E picks things up), or dig at a plot
   if (e.button === 2) input.th++;
 });
@@ -147,6 +167,7 @@ function readInput(dt) {
   input.dig = k('KeyF') || touch.dig;
   input.lmb = lmbHeld && document.pointerLockElement === canvas;
   input.yaw = look.yaw;
+  if (qte) { input.mx = 0; input.mz = 0; input.run = false; input.jump = false; input.dig = false; } // at the workbench: hands on the hammer
   return input;
 }
 
@@ -346,22 +367,29 @@ function renderCharms(me) {
 // The candle choice at a headstone: three colors and one to four candles; keys/wheel on a computer, taps on a phone.
 function renderCandles(me) {
   const c = me ? me.cnd : null, el = $('candles');
+  if (c && !myCandles) { candleStep = 0; setCandles(0, 1); } // a fresh choice starts with the color, from the first one
   myCandles = c;
   el.classList.toggle('show', !!c);
   if (!c) return;
   if (!el.childElementCount) {
-    el.innerHTML = '<h3>CANDLES FOR <b></b></h3><div class="row colors">'
+    el.innerHTML = '<h3>CANDLES FOR <b></b></h3><div class="step s0"><em>1 · Color</em><div class="row colors">'
       + CANDLES.map((k, i) => `<button data-c="${i}"><i style="background:${k.color}"></i><span><kbd>${i + 1}</kbd>${escapeHtml(k.label)}</span></button>`).join('')
-      + '</div><div class="row count">' + Array.from({ length: MAX_CANDLES }, (_, i) => `<button data-n="${i + 1}">${i + 1}</button>`).join('')
-      + `</div><button class="light">Light them</button><small>${touch.active ? 'THROW to cancel' : '1-3 color · wheel how many · E light · Q cancel'}</small>`;
+      + '</div></div><div class="step s1"><em>2 · How many</em><div class="row count">' + Array.from({ length: MAX_CANDLES }, (_, i) => `<button data-n="${i + 1}">${i + 1}</button>`).join('')
+      + '</div></div><button class="light"></button><small></small>';
     const tap = (b, fn) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
-    el.querySelectorAll('[data-c]').forEach((b) => tap(b, () => setCandles(+b.dataset.c, myCandles ? myCandles[1] : 1)));
-    el.querySelectorAll('[data-n]').forEach((b) => tap(b, () => setCandles(myCandles ? myCandles[0] : 0, +b.dataset.n)));
-    tap(el.querySelector('.light'), () => input.g++);
+    el.querySelectorAll('[data-c]').forEach((b) => tap(b, () => { setCandles(+b.dataset.c, myCandles ? myCandles[1] : 1); candleStep = 1; renderCandles({ cnd: myCandles }); }));
+    el.querySelectorAll('[data-n]').forEach((b) => tap(b, () => { setCandles(myCandles ? myCandles[0] : 0, +b.dataset.n); candleStep = 1; renderCandles({ cnd: myCandles }); }));
+    tap(el.querySelector('.light'), candleConfirm);
   }
+  // after a local change (wheel, key) the host's echo comes a moment later: show what was asked for
+  const col = Number.isFinite(input.cc) ? input.cc : c[0], n = Number.isFinite(input.cn) ? input.cn : c[1];
   el.querySelector('h3 b').textContent = c[2];
-  el.querySelectorAll('[data-c]').forEach((b) => b.classList.toggle('on', +b.dataset.c === c[0]));
-  el.querySelectorAll('[data-n]').forEach((b) => b.classList.toggle('on', +b.dataset.n <= c[1]));
+  el.classList.toggle('step1', candleStep === 1);
+  el.querySelectorAll('[data-c]').forEach((b) => b.classList.toggle('on', +b.dataset.c === col));
+  el.querySelectorAll('[data-n]').forEach((b) => b.classList.toggle('on', +b.dataset.n <= n));
+  el.querySelector('.light').textContent = candleStep === 0 ? 'Next: how many' : `Light ${n} ${CANDLES[col].label.toLowerCase()}`;
+  el.querySelector('small').textContent = touch.active ? 'tap a color, then how many · THROW to cancel'
+    : candleStep === 0 ? 'wheel: color · E or click: next · Q: cancel' : 'wheel: how many · E or click: light them · Q: back to the color';
 }
 
 function applyState(st) {
@@ -374,6 +402,7 @@ function applyState(st) {
   renderWardrobe(st.players.find((p) => p.id === myId));
   renderCharms(st.players.find((p) => p.id === myId));
   renderCandles(st.players.find((p) => p.id === myId));
+  { const me = st.players.find((p) => p.id === myId); if (me && me.qte && !qte) startQte(); else if (me && !me.qte && qte && !qte.sent) stopQte(); }
   { const me = st.players.find((p) => p.id === myId), inf = !!(me && me.inf); document.body.classList.toggle('infected', inf); } // only my own bite shows (the task list says it too)
   document.body.classList.toggle('choosing', choosing || myCharm >= 0 || !!myCandles); // a choice is open: the hint line steps aside
   if (st.phase) {
@@ -424,12 +453,16 @@ function showOver(over) {
   const b = $('restart');
   if (b) b.addEventListener('click', restart);
 }
-// The last minute before sunset: a drum that beats faster and faster.
+// The last seconds before sunset: a heartbeat, lub-dub, from BEAT_FROM seconds left, quickening from a calm 70
+// beats a minute to a racing 150 at sunset. The minute before that is quiet: the red sky, the blinking timer and the
+// warning say it.
+const BEAT_FROM = 15;
 let sunsetLeft = -1, drumAcc = 0;
 function sunsetDrum(dt) {
-  if (sunsetLeft < 0) { drumAcc = 0; return; }
+  if (sunsetLeft < 0 || sunsetLeft > BEAT_FROM) { drumAcc = 1; return; } // the first beat comes at once
   drumAcc += dt;
-  if (drumAcc >= 0.3 + 0.7 * Math.min(1, sunsetLeft / 60)) { drumAcc = 0; sfx('drum'); }
+  const bpm = 70 + 80 * (1 - sunsetLeft / BEAT_FROM);
+  if (drumAcc >= 60 / bpm) { drumAcc = 0; sfx('heartbeat'); }
 }
 // Hints are written by the host in keyboard terms; on a touch screen show the button names instead.
 const TOUCH_WORDS = [[/Hold F/g, 'Hold WORK'], [/\bE:/g, 'GRAB:'], [/(?:wheel and E, or )?[kK]eys 1-[45] · Q to cancel/g, 'tap one · THROW to cancel'], [/Right-click to throw/g, 'THROW to throw'], [/E to pick up/g, 'Tap GRAB'], [/E to drop/g, 'GRAB to drop'], [/Click to whack/g, 'Tap GRAB to whack'],
@@ -516,7 +549,72 @@ function measure(now, dt) {
   perf.n = 0; perf.t0 = now; perf.worst = 0;
 }
 
+// ---------- the workbench: a timing game (QTE) ----------
+// The host says my workbench is open (me.qte); the game itself runs here, where the keys are, so its timing is exact.
+// Nails fall down four lanes (1/Q, 2/W, 3/E, 4/R), one on every beat; hit the lane's key as a nail crosses the line.
+// Enough in time (TUNING.craftHits of craftNotes) and the coffin is built: the count goes to the host (input qk/qv).
+const LANE_KEYS = [['Digit1', 'Numpad1', 'KeyQ'], ['Digit2', 'Numpad2', 'KeyW'], ['Digit3', 'Numpad3', 'KeyE'], ['Digit4', 'Numpad4', 'KeyR']];
+const QTE_TRAVEL = 1.4, QTE_WINDOW = 0.2, QTE_GOOD = 0.09; // seconds: a nail's fall, the window to hit it, a perfect hit
+let qte = null;
+window.__qte = () => qte; // scripted tests
+function startQte() {
+  const t0 = performance.now() / 1000 + 1.2, notes = [];
+  let last = -1;
+  for (let i = 0; i < TUNING.craftNotes; i++) { let lane = Math.floor(Math.random() * 4); if (lane === last) lane = (lane + 1 + Math.floor(Math.random() * 3)) % 4; last = lane; notes.push({ lane, t: t0 + i * TUNING.craftBeat, state: 0, el: null }); }
+  qte = { notes, hits: 0, sent: false, end: notes[notes.length - 1].t + QTE_WINDOW + 0.2 };
+  const el = $('qte');
+  el.innerHTML = '<h3>BUILD A COFFIN <small>hit the key as each nail reaches the line</small></h3><div class="lanes">'
+    + LANE_KEYS.map((k, i) => `<div class="lane" data-l="${i}"><div class="hit"><kbd>${i + 1}</kbd><kbd>${'QWER'[i]}</kbd></div></div>`).join('')
+    + `</div><div class="score"><b>0</b> / ${TUNING.craftNotes} · need ${TUNING.craftHits}</div><small>${touch.active ? 'tap a lane in time · THROW to stop' : 'X to stop'}</small>`;
+  for (const n of notes) { n.el = document.createElement('i'); n.el.className = 'nail'; el.querySelector(`.lane[data-l="${n.lane}"]`).appendChild(n.el); }
+  el.querySelectorAll('.lane').forEach((l) => l.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); qteHit(+l.dataset.l); }));
+  el.classList.add('show');
+}
+function stopQte() { qte = null; $('qte').classList.remove('show'); $('qte').innerHTML = ''; }
+function qteKey(code) {
+  if (code === 'KeyX' || code === 'Backspace') { input.th++; stopQte(); return true; } // stop (the host closes the bench)
+  const lane = LANE_KEYS.findIndex((ks) => ks.includes(code));
+  if (lane < 0) return false;
+  qteHit(lane);
+  return true;
+}
+function qteHit(lane) {
+  if (!qte || qte.sent) return;
+  const now = performance.now() / 1000;
+  let best = null;
+  for (const n of qte.notes) if (n.state === 0 && Math.abs(n.t - now) < QTE_WINDOW && (!best || Math.abs(n.t - now) < Math.abs(best.t - now))) best = n;
+  const laneEl = $('qte').querySelector(`.lane[data-l="${lane}"]`);
+  if (best && best.lane === lane) {
+    best.state = 1; qte.hits++;
+    best.el.className = 'nail ' + (Math.abs(best.t - now) < QTE_GOOD ? 'great' : 'good');
+    sfx('bonk');
+    laneEl.classList.remove('flash'); void laneEl.offsetWidth; laneEl.classList.add('flash');
+  } else {
+    if (best) { best.state = 2; best.el.className = 'nail miss'; }
+    sfx('thud');
+    laneEl.classList.remove('wrong'); void laneEl.offsetWidth; laneEl.classList.add('wrong');
+  }
+  $('qte').querySelector('.score b').textContent = qte.hits;
+}
+function qteFrame() {
+  if (!qte) return;
+  const now = performance.now() / 1000, el = $('qte');
+  for (const n of qte.notes) {
+    const k = 1 - (n.t - now) / QTE_TRAVEL; // 0 at the top of the lane .. 1 on the line
+    n.el.style.top = `${(Math.min(1.15, k) * 82).toFixed(1)}%`;
+    n.el.style.opacity = k < 0 ? 0 : n.state === 1 ? Math.max(0, 1 - (now - n.t) * 4) : 1;
+    if (n.state === 0 && now - n.t > QTE_WINDOW) { n.state = 2; n.el.className = 'nail miss'; }
+  }
+  if (!qte.sent && now > qte.end) {
+    qte.sent = true;
+    input.qv = qte.hits; input.qk = (input.qk || 0) + 1; // tell the host
+    el.querySelector('.score').innerHTML = qte.hits >= TUNING.craftHits ? '<b>Coffin built!</b>' : `<b>${qte.hits}</b> / ${TUNING.craftNotes}: botched`;
+    setTimeout(stopQte, 1100);
+  }
+}
+
 function frame(now) {
+  qteFrame();
   const raw = (now - last) / 1000;
   const dt = Math.min(0.05, raw);
   last = now;

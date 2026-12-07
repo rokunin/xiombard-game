@@ -14,6 +14,7 @@ const HAMMER = 0.4; // seconds between hammer blows (TUNING.hammerEvery)
 const REST = new THREE.Vector3(0.25, -0.27, -0.5), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const ease = (x) => x * x * (3 - 2 * x);
 
+// camera: the group that follows the camera in the view's first-person overlay scene (drawn over the world)
 export function createViewmodel(camera) {
   const root = new THREE.Group(), tool = new THREE.Group();
   const shovel = buildShovel();

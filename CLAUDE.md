@@ -13,10 +13,15 @@ it, put it anywhere → lay the body on the registry desk, E offers four names t
 the name as written, right or wrong: `toeTag` in `view.js`) → on the dressing table, E opens the
 outfit choice (keys 1-5 or tap; hold F to change later) → on the **chapel** bier (south-west corner), E takes the charms,
 the wheel / keys 1-4 / a tap pick one, E hums the blessing for 3 s (`RITES`: four made-up charms — never real religious
-symbols) → lay it in the coffin from the stockroom on the stock table (along the south wall by the door) → close the
+symbols) → lay it in a coffin on the stock table (coffins are built at the **workbench** in the carpenter's corner by the
+shed: E opens a timing game, nails fall down four lanes, hit 1-4 or Q W E R as each reaches the line, 6 of 8 in time
+builds one; it waits its turn (`coffinStock`, shown in the task list) and rides in on a belt through a slot in the
+south wall onto the stock table when the table is clear (`updateBelt`; the workshop is reached through an open doorway in
+the morgue's west wall, `MORGUE.workshopDoor`, the bench under a lean-to outside it); the run starts with 2 in stock and 1 on the table: `openBench`/`finishBench` in the sim, `startQte` in
+`main.js`, numbers in `TUNING`) (along the south wall by the door) → close the
 lid (F) → optionally nail it shut (F, 4 nails, a hammer blow per nail; the digger holds a hammer instead of the shovel
 while nailing or repairing) → carry it out the south door to a dug grave → fill it → E
-at the headstone: **candles** (color 1-3, count by wheel, E lights them; `CANDLES`).
+at the headstone: **candles** (step by step: the color, then how many, each by wheel and E; `CANDLES`).
 **Morgue layout (decided 2026-11-26):** the hatch and intake table are at the east end, the stock table at the other end
 of the chain by the south door: about 8-10 s of walking with a body, so a crew splits the stations and throws bodies on
 (a thrown body is caught by a friend with free hands, or laid out by a free table or an open coffin it lands on:
@@ -58,7 +63,7 @@ the run can be lost. Every number is in `src/shared/tuning.js` (`TUNING`): chang
   task list shows "Buried X of Y" (Y counted live: `dayTotal`); burying all of them pays $15 (`payQuota`, the reward
   card). The NO DELIVERY button keeps today's hearse away; its load comes tomorrow.
 - **Day length** 2:30 + 1:30 per day, at most 8:00; the night 1:20. A minute before sunset: the sky reddens toward dusk,
-  a drum beats faster, the timer blinks, "One minute to sunset!", "Body outside the fence!" if one is, and graves with a
+  the timer blinks (a heartbeat through the last 15 s, quickening to sunset), "One minute to sunset!", "Body outside the fence!" if one is, and graves with a
   mistake in them glow green.
 - **Supplies:** the run starts with 6 boards and 18 nails; the morning hearse brings +3 boards and +6 nails. Nails are
   shared between coffins (4) and gates (2 per repair).
@@ -89,8 +94,12 @@ the run can be lost. Every number is in `src/shared/tuning.js` (`TUNING`): chang
 - **Co-op:** two on a coffin walk at running speed x 0.9 with no stamina; digging, filling and gate repairs go x2 with
   two diggers and x2.5 with three or more (one shared job, one bar over the grave: `TUNING.crewWork`). The left mouse
   button digs too while you stand at a plot to dig or fill (`digZone`; it swings when a zombie is in reach).
-The costumes on the dressing room rail are real garments on wooden hangers (tux with tails, sailor suit, clown smock with
-pompoms and a party hat, a long purple gown, striped pajamas with a nightcap), built in `view/morgue.js`.
+A dressed body wears the outfit on its body too, not just the hat, scarf, mittens, legs and boots: `suit` in
+`corpses.js` paints a garment over the body (`uSuit` in `chars/material.js`): the tuxedo a black jacket with a white
+shirt front and a red bow tie, the sailor suit a navy square collar with a white stripe, the clown a polka-dot smock
+with a ruff and pompom buttons, the gown purple folds with a lace neckline and a sash, the pajamas stripes and buttons.
+The costumes on the dressing room rail hang on wooden hangers, each with its name on a card, painted the way the outfit
+looks on a body (cut-outs drawn into one canvas in `view/morgue.js`), spaced so none overlaps the next.
 Each missed item (no tag, wrong outfit, wrong or no blessing, not nailed, wrong or no candles) adds 1 `unrest` to the
 grave and scores fewer peace points. A station's first E does its job; the next E picks the body up.
 Corpses slip out of your arms when you run, a coffin is too heavy for one, players can go limp and carry each other.
@@ -116,7 +125,11 @@ shows one part alone on grey. The key casts real shadows day and night: `view/su
 (2048², ±34 m around the camera's focus, texel-snapped) and every painted material reads it (`sunShadow`; a new lit
 material must call `shareLight(m)`). The ground, plants, backdrop, sky, ink hulls and anything transparent do not
 cast; characters cast through their own skinned depth material (`userData.depthMat`) and are lit by the same rig
-(`uRig` in `chars/material.js`). The sun and the moon cross the sky through their half of the day (`setSkyArc` in
+(`uRig` in `chars/material.js`). **Gloom** (decided 2026-12-07, after a playtest): one knob, `GLOOM` in `toon.js` (1 = on,
+`?gloom=0` shows the old look): an overcast mauve day sky, a weaker sun, a greyer and thicker haze, and a darker, cooler,
+less saturated grade with more vignette (`uGloom` in `post.js`). At night a dimmer moon and sky, a darker grade (`uDark`)
+and a thick dark fog over the yard; the backdrop drowns in it but for the chapel on its hill and its lights (the fog caps
+in `backdrop.js`), and the sky, the stars and the moon stand over it. The sun and the moon cross the sky through their half of the day (`setSkyArc` in
 `toon.js`, decided 2026-12-04): at the middle they stand where the guide puts them (`SUN_AZ`, `MOON_DIR`), lower and
 swung to the side before and after; the key light and the shadows follow. Inspired by the mood only — never copy
 characters or designs from existing films/games.
@@ -145,6 +158,12 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 - New models follow one routine: screenshot the current one from fixed cameras (`view.debugCam`), turn the shots into
   concept art (front, side, rear, top and three-quarter views) with an image model, then build it in code from the sheet.
   Concept art stays outside the repo.
+- First person: what you hold (shovel, hammer, charms, a note you are reading) is drawn from `vmScene`, a scene of its
+  own drawn over the world with the depth cleared (`post.render`'s overlay), so it never sinks into a wall or a gate;
+  a held note is pinned in front of the eye there (the physics one is hidden: on its spring it judders against the
+  smoothed camera and smears).
+- The jobs board: a green school chalkboard on the morgue's south wall beside the door, the day's jobs in chalk
+  (drawn into a canvas in `view/morgue.js`).
 - `src/view/shafts.js` — light shafts in the hall: additive beams from the panes, the door and the hatch (sun by day, moon by night).
 - `src/view/morgue.js` — the morgue (walls, stations, the stockroom door and the office furniture go into the yard's static batch, the roof is its own mesh so it can hide for a third-person camera indoors, all signs are one canvas; the layout itself is `MORGUE` in `shared/layout.js`) and what the night does to the yard: bear traps (three instanced meshes) and fence sections that lean and fall.
 - `src/view/gates.js` — the two road gates: plank leaves that swing open by day and shut at night, one painted mesh per look (intact, cracked, skewed; broken ones lie in the road) and a fresh board per repair.
@@ -167,7 +186,9 @@ Live: https://gitgeekalban.github.io/xiombard-game/
   "Pause the game: No" in someone's settings keeps their menu from pausing. Touch screens get ☰ and NOTE buttons.
 - The station choices (outfit, charms, candles) use the same frame. In the outfit and toe-tag name choice one row is
   highlighted: the wheel (or the mouse over a row) moves it, E / Enter / a click takes it, keys 1-5 or a tap take a row
-  at once (`moveChoice` in `main.js`). While a choice is open the hint line steps aside
+  at once (`moveChoice` in `main.js`). The candles go one step after the other: the wheel picks the color, E / a click
+  confirms it, the wheel picks how many, E / a click lights them; Q goes back a step (`candleStep`). While a choice is
+  open the hint line steps aside
   (`body.choosing`). The page-wide `canvas` rule pins the game canvas full screen, so any other canvas in the HUD
   (the charm pictures) must reset `position`, or it escapes its box.
 - `src/touch.js` — phone/tablet controls (floating stick, drag-to-look, action buttons); feeds the same `input` object as the keyboard. Phones and tablets (a coarse main pointer) start with them; on a laptop with a touch screen they follow what is used: a mouse click hides them and grabs the pointer, a touch brings them back (`setTouchMode`).

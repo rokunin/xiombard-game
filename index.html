@@ -145,6 +145,11 @@
       #candles .colors i { display: inline-block; width: 10px; height: 26px; border: 2px solid #231d33; border-radius: 3px 3px 1px 1px; }
       #candles .count button { flex: 1; font-weight: bold; }
       #candles .light { display: block; width: 100%; margin-top: 8px; background: #8fd0c4; }
+      /* one step after the other: the step at hand is lit, the other one dimmed */
+      #candles .step { margin-top: 6px; padding: 4px 6px 6px; border-left: 3px solid transparent; }
+      #candles .step em { display: block; font-style: normal; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
+      #candles:not(.step1) .s0, #candles.step1 .s1 { border-left-color: var(--gq-gold, #e3c27a); background: rgba(227, 194, 122, .06); }
+      #candles:not(.step1) .s1, #candles.step1 .s0 { opacity: .45; }
       #candles kbd { margin-right: 4px; color: inherit; border-color: currentColor; }
       #candles small { display: block; margin-top: 6px; font-size: 12px; color: #7a6650; }
       #charms small { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); text-shadow: 1px 1px 0 #000; }
@@ -327,7 +332,26 @@
       #candles h3 b { color: var(--gq-cream); }
       #wardrobe button, #candles button { background: rgba(0, 0, 0, .25); color: var(--gq-cream); border: 1px solid var(--gq-line2); border-radius: 2px; box-shadow: none; }
       #wardrobe button.on, #candles button.on { border-color: var(--gq-line); color: var(--gq-gold); background: rgba(227, 194, 122, .1); }
-      #wardrobe button.on { box-shadow: inset 3px 0 0 var(--gq-gold); } /* the one the wheel is on: E or a click takes it */
+      #wardrobe button.on { box-shadow: inset 3px 0 0 var(--gq-gold); }
+      /* the workbench's timing game: four lanes, nails falling onto a line */
+      #qte { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; display: none; width: 300px; padding: 10px 14px 12px; pointer-events: auto; }
+      #qte.show { display: block; }
+      #qte h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .16em; color: var(--gq-gold); }
+      #qte h3 small { display: block; letter-spacing: 0; font-size: 11px; color: var(--gq-cream); opacity: .7; margin-top: 2px; }
+      #qte .lanes { display: flex; gap: 6px; height: 240px; }
+      #qte .lane { position: relative; flex: 1; background: rgba(0, 0, 0, .3); border: 1px solid var(--gq-line2); overflow: hidden; touch-action: none; }
+      #qte .lane .hit { position: absolute; left: 0; right: 0; top: 82%; height: 34px; margin-top: -17px; border-top: 2px solid var(--gq-gold); border-bottom: 2px solid var(--gq-gold);
+        background: rgba(227, 194, 122, .08); display: flex; align-items: center; justify-content: center; gap: 3px; }
+      #qte .lane .hit kbd { font-size: 11px; padding: 0 4px; color: var(--gq-cream); border-color: var(--gq-line2); }
+      #qte .lane.flash .hit { animation: qte-flash .25s steps(1); }
+      #qte .lane.wrong .hit { animation: qte-wrong .25s steps(1); }
+      @keyframes qte-flash { 0% { background: rgba(160, 230, 140, .5); } }
+      @keyframes qte-wrong { 0% { background: rgba(226, 88, 74, .5); } }
+      #qte .nail { position: absolute; left: 50%; width: 30px; height: 22px; margin: -11px 0 0 -15px; border-radius: 3px 3px 10px 10px;
+        background: linear-gradient(#cfd0da, #7d7c8c); border: 2px solid #120d1a; box-sizing: border-box; }
+      #qte .nail.great { background: #a9e07a; } #qte .nail.good { background: #e3c27a; } #qte .nail.miss { background: #6a3030; opacity: .5; }
+      #qte .score { margin-top: 8px; text-align: center; font-size: 15px; } #qte .score b { color: var(--gq-gold); }
+      #qte small { display: block; text-align: center; font-size: 11px; opacity: .7; margin-top: 4px; } /* the one the wheel is on: E or a click takes it */
       #wardrobe kbd, #candles kbd, #charms kbd { color: var(--gq-gold); border-color: var(--gq-line); }
       #wardrobe small, #candles small { color: var(--gq-dim); }
       #candles .light { background: rgba(111, 143, 58, .55); color: #f4ffe8; }
@@ -390,6 +414,7 @@
       <div id="wardrobe"></div>
       <div id="charms"></div>
       <div id="candles"></div>
+      <div id="qte" class="gq"></div>
       <div id="infected">You were bitten... something feels wrong.</div>
       <div id="phase"></div>
       <div id="room"></div>

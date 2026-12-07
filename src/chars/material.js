@@ -42,6 +42,8 @@ uniform vec4 uPatch[4];  // stitched-on patches: angle around the body, height, 
 uniform vec3 uPatchCol[4];
 uniform vec4 uHatPatch;  // a patch sewn on the hat: angle around the head, height, half width, half height (0 = none)
 uniform vec3 uHatPatchCol; uniform float uHatR;
+uniform vec4 uSuit;      // an outfit painted over the body: from y (below the belly), to y (the neck), kind (1 tuxedo, 2 sailor suit, 3 clown, 4 gown, 5 pajamas; 0 none)
+uniform vec3 uSuitCol, uSuitCol2;
 uniform vec4 uWrap;      // cloth painted on the body: from y, to y, scallops around the lower edge, 1 = a knot in front (to <= from: none)
 uniform vec3 uWrapCol;
 uniform vec4 uHair;      // hair painted on the head: head center y, head radius, how far forward it reaches, 1 = on
@@ -202,6 +204,48 @@ vec4 faceAt(vec3 p, vec4 uHeadC) {
   return uFace < 0.5 ? withNose(vec4(ink, white, shade, blush), f, s, lw) : vec4(ink, white, shade, blush);
 }
 
+// The outfit on the body (uSuit): painted from the rest position, like the knitting. fy runs 0 at the hem to 1 at the
+// neck, around is 0 in front.
+void suit(inout vec3 col, inout float ink, vec3 p, float around) {
+  int kind = int(uSuit.z + 0.5);
+  float fy = clamp((p.y - uSuit.x) / (uSuit.y - uSuit.x), 0.0, 1.0), fa = abs(around);
+  float noise = 0.9 + 0.2 * fbm(p * 7.0);
+  vec3 c = uSuitCol;
+  if (kind == 1) { // tuxedo: black jacket; a white shirt front in a V that widens to the neck; buttons; a red bow tie
+    float v = fa - (0.06 + 0.5 * smoothstep(0.35, 1.0, fy));
+    if (v < 0.0 && fy > 0.35) c = uSuitCol2;
+    ink = max(ink, 0.8 * stroke(abs(v), 0.006) * step(0.35, fy)); // the lapels
+    for (int i = 0; i < 3; i++) { float by = 0.45 + float(i) * 0.12; if (length(vec2(around * 0.25, fy - by) * vec2(1.0, 0.3)) < 0.012) c = vec3(0.08); }
+    float bow = length(vec2((fa - 0.07) * 0.6, (fy - 0.93) * 0.35));
+    if (fa < 0.2 && bow < 0.022) c = vec3(0.55, 0.06, 0.12);
+    if (fy < 0.12) c *= 0.8; // the jacket's hem, a shade darker
+  } else if (kind == 2) { // sailor suit: white; a navy square collar (deep V in front) with a white stripe; navy hem; a red knot
+    float collarLow = 0.78 - 0.35 * smoothstep(0.9, 0.0, fa); // reaches lower in front
+    if (fy > collarLow) c = uSuitCol2;
+    if (abs(fy - collarLow - 0.035) < 0.012) c = uSuitCol; // the white stripe along its edge
+    if (fy < 0.1) c = uSuitCol2;
+    if (fa < 0.13 && abs(fy - collarLow + 0.02) < 0.05) c = vec3(0.75, 0.12, 0.12); // the knot
+    ink = max(ink, 0.7 * stroke(abs(fy - collarLow), 0.01));
+  } else if (kind == 3) { // clown: a white smock with big polka dots in red, yellow and blue; a ruff; pompom buttons
+    vec2 g = vec2(around * 2.6, fy * 5.0), cell = floor(g), f = fract(g) - 0.5;
+    float pick = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+    if (length(f) < 0.27) c = pick < 0.33 ? uSuitCol2 : pick < 0.66 ? vec3(0.94, 0.76, 0.23) : vec3(0.25, 0.45, 0.82);
+    if (fy > 0.9) { c = vec3(0.96, 0.94, 0.9) * (0.85 + 0.15 * sin(around * 28.0)); ink = max(ink, 0.6 * stroke(abs(sin(around * 14.0)), 0.15)); } // the ruff
+    for (int i = 0; i < 3; i++) if (length(vec2(around * 0.3, fy - 0.35 - float(i) * 0.17)) < 0.045) c = vec3(0.86, 0.22, 0.2); // pompoms
+  } else if (kind == 4) { // gown: purple folds falling from a lace neckline; a pale sash at the waist
+    c *= 0.82 + 0.18 * sin(around * 9.0 + fy * 2.0); // the folds
+    if (fy > 0.88 - 0.03 * sin(around * 22.0)) c = uSuitCol2 * (0.9 + 0.1 * sin(around * 40.0)); // lace
+    if (abs(fy - 0.6) < 0.045) c = uSuitCol2 * 0.92; // the sash
+    ink = max(ink, 0.5 * stroke(abs(fy - 0.645), 0.01));
+  } else if (kind == 5) { // pajamas: vertical stripes, a collar, buttons down the front
+    if (fract(around * 4.5) < 0.42) c = uSuitCol2;
+    if (fy > 0.9) c = uSuitCol2 * 0.9;
+    for (int i = 0; i < 4; i++) if (length(vec2(around * 0.3, fy - 0.3 - float(i) * 0.15)) < 0.025) c = vec3(0.95, 0.93, 0.86);
+  }
+  col = c * noise;
+  ink = max(ink, 0.85 * stroke(abs(p.y - uSuit.y), 0.004)); // the neckline
+}
+
 void main() {
   int id = int(vFx.x + 0.5);
   vec3 p = vRest, col = vCol, N = normalize(vN);
@@ -217,6 +261,7 @@ void main() {
       col = mix(col, col * vec3(0.72, 0.8, 0.66), uGrime * smoothstep(0.5, 0.7, fbm(p * 3.2 + 11.0)));
       col *= 1.0 - 0.22 * uGrime * smoothstep(0.74, 0.8, vnoise(p * 34.0 + 5.0));
     }
+    if (uSuit.z > 0.5 && p.y < uSuit.y && length(p.xz) < uBellyR * 1.7) suit(col, ink, p, around);
     for (int i = 0; i < 4; i++) if (uPatch[i].z > 0.0) sewn(col, ink, p, around, uBellyR, uPatch[i], uPatchCol[i]);
     gTongue = 0.0; gSweat = 0.0;
     vec4 fc = faceAt(p, uHeadC);
@@ -371,6 +416,7 @@ export function characterMaterials(opts = {}) {
     uFace: { value: 0 }, uMood: { value: 0 }, uFaceT: FACE_T, uTint: { value: new THREE.Vector4(0, 0, 0, 0) }, uGlow: { value: 0 }, uHeadC: { value: new THREE.Vector4(0, 1, 0, 0.15) }, uHeadC2: { value: new THREE.Vector4(0, 0, 0, 0) }, uBellyR: { value: 0.25 },
     uPatch: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uPatchCol: { value: Array.from({ length: 4 }, () => new THREE.Color()) },
     uHatPatch: { value: new THREE.Vector4(0, 0, 0, 0) }, uHatPatchCol: { value: new THREE.Color() }, uHatR: { value: 0.15 },
+    uSuit: { value: new THREE.Vector4(0, 0, 0, 0) }, uSuitCol: { value: new THREE.Color() }, uSuitCol2: { value: new THREE.Color() },
     uWrap: { value: new THREE.Vector4(0, 0, 0, 0) }, uWrapCol: { value: new THREE.Color() }, uHair: { value: new THREE.Vector4(0, 0, 0, 0) }, uHairCol: { value: new THREE.Color() },
     uBand: { value: new THREE.Vector2(0, 0) }, uBandCol: { value: new THREE.Color() },
     uBarrel: { value: new THREE.Vector4(0, 0, 0, 1) }, uGrime: { value: 0 }, uGrain: { value: 0.05 }, uThick: { value: 0.0075 },

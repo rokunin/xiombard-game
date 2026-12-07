@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { day3, LIGHTING_C } from '../shaders/toon.js';
+import { day3, LIGHTING_C, GLOOM } from '../shaders/toon.js';
 
 // Small post pipeline: scene -> multisampled target, a dual-filter bloom chain at half resolution or lower,
 // and ONE final full-screen pass that adds bloom, grades, vignettes, adds grain and encodes to sRGB.
@@ -77,7 +77,7 @@ void main() {
 const finalFrag = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float uBloom; uniform float uGrain; uniform float uTime; uniform float uAspect; uniform float uFlat;
-uniform float uLift; uniform vec3 uVigCol; uniform float uVig; uniform float uSat; uniform float uFg;
+uniform float uLift; uniform vec3 uVigCol; uniform float uVig; uniform float uSat; uniform float uFg; uniform float uGloom; uniform float uDark;
 varying vec2 vUv;
 ${luma}
 vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -96,10 +96,14 @@ void main() {
   g = mix(vec3(l), g, uSat);
   g = mix(g, g * g * (3.0 - 2.0 * g), 0.18);
   g += vec3(0.022, 0.012, 0.05) * uLift * (1.0 - smoothstep(0.0, 0.35, l));
+  // gloom: darker and cooler, the brights held down, more of the plum vignette
+  g = mix(g, g * vec3(0.84, 0.85, 0.95), uGloom * 0.8);
+  g *= 1.0 - 0.12 * uGloom * smoothstep(0.35, 1.0, l);
+  g *= 1.0 - uDark * (1.0 - 0.6 * smoothstep(0.55, 1.0, l)); // keeps the brightest lamps and the moon bright
   // vignette toward deep plum, a touch stronger at the bottom so the HUD reads
   vec2 v = (vUv - 0.5) * vec2(uAspect, 1.0);
   float vig = smoothstep(0.35, 1.05, length(v * vec2(0.82, 1.0) + vec2(0.0, 0.04)));
-  g = mix(g, g * uVigCol, vig * uVig);
+  g = mix(g, g * uVigCol, vig * min(1.0, uVig + 0.3 * uGloom));
   // the foreground sits in cool shade so the eye goes to the lit middle distance (a painter's dark foreground)
   g = mix(g, g * vec3(0.6, 0.7, 0.86), smoothstep(0.5, 0.0, vUv.y) * uFg);
   // fine grain, also dithers away banding in the dark gradients
@@ -125,7 +129,7 @@ export class Post {
     this.final = mat(finalFrag, {
       tScene: { value: null }, tBloom: { value: null }, uBloom: { value: this.strength }, uGrain: { value: 0 },
       uTime: { value: 0 }, uAspect: { value: 1 }, uFlat: { value: 0 },
-      uLift: { value: 1 }, uVigCol: { value: new THREE.Vector3(0.32, 0.26, 0.42) }, uVig: { value: 0.75 }, uSat: { value: 1.18 }, uFg: { value: 0 },
+      uLift: { value: 1 }, uVigCol: { value: new THREE.Vector3(0.32, 0.26, 0.42) }, uVig: { value: 0.75 }, uSat: { value: 1.18 }, uFg: { value: 0 }, uGloom: { value: 0 }, uDark: { value: 0 },
     });
     this.sceneRT = null;
     this.down_ = [];
@@ -144,7 +148,9 @@ export class Post {
     f.uVigCol.value.set(day3(0.32, 0.4, 0.62, k), day3(0.26, 0.26, 0.5, k), day3(0.42, 0.42, 0.44, k));
     f.uVig.value = day3(0.85, 0.7, LIGHTING_C ? 0.26 : 0.5, k);
     f.uFg.value = day3(0.25, 0.3, LIGHTING_C ? 0 : 0.42, k);
-    f.uSat.value = day3(1.0, 1.1, LIGHTING_C ? 1.08 : 1.14, k);
+    f.uSat.value = day3(1.0, 1.1, LIGHTING_C ? 1.08 : 1.14, k) - 0.3 * GLOOM * day3(0.6, 0.8, 1, k);
+    f.uGloom.value = GLOOM * day3(1, 0.9, 1, k);
+    f.uDark.value = GLOOM * day3(0.25, 0.1, 0, k); // nights darker still, all over
     f.uGrain.value = this.quality === 'high' ? (LIGHTING_C ? day3(0.035, 0.035, 0.012, k) : 0.035) : 0;
   }
 
@@ -195,14 +201,18 @@ export class Post {
     this.quad.render(this.renderer);
   }
 
-  render(scene, camera, time) {
+  // overlay: a second scene drawn over the first with the depth cleared (what you hold in first person: it never
+  // sinks into a wall in front of you), into the same target, so it gets the same antialiasing, bloom and grade
+  render(scene, camera, time, overlay = null) {
     const r = this.renderer;
-    if (this.quality === 'off') { r.setRenderTarget(null); r.render(scene, camera); return; }
+    const drawOverlay = () => { if (!overlay) return; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(overlay, camera); r.autoClear = ac; };
+    if (this.quality === 'off') { r.setRenderTarget(null); r.render(scene, camera); drawOverlay(); return; }
     const v = r.getDrawingBufferSize(new THREE.Vector2());
     if (!v.equals(this.size)) { this.size.copy(v); this.build(v.x, v.y); }
 
     r.setRenderTarget(this.sceneRT);
     r.render(scene, camera);
+    drawOverlay();
 
     const fu = this.final.uniforms;
     fu.tScene.value = this.sceneRT.texture;

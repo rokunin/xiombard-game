@@ -75,7 +75,8 @@ export function createUI(ctx) {
     } else {
       html += `<div class="gq-title"><button class="gq-back" data-go="main">‹</button> How to play</div>`;
       const steps = ['Take the body in at the hatch (E)', 'Read its delivery note (N)', 'Registry desk: write the name tag', 'Dressing table: pick the outfit on the note',
-        'Chapel: bless with the charm on the note', 'Lay them in a coffin, close the lid (F), nail it if you can spare nails', 'Carry it to a dug grave and fill it (F)',
+        'Chapel: bless with the charm on the note', 'Build coffins at the workbench by the shed (E, then hit the keys to the beat)',
+        'Lay them in a coffin, close the lid (F), nail it if you can spare nails', 'Carry it to a dug grave and fill it (F)',
         'Light the candles the note asks for: a happy ghost means a quiet grave', 'Bury them all before sunset: every mistake rises at night',
         'At night: guard the two gates (hold F to repair: 1 board, 2 nails). A broken gate loses the run'];
       html += steps.map((t, i) => row(`<span class="gq-num">${i + 1}</span><span>${esc(t)}</span>`, 'step')).join('');
@@ -119,7 +120,7 @@ export function createUI(ctx) {
     const [today, quota] = st.quota || [0, 0];
     const day = st.phase ? st.phase[2] : 1, night = st.phase && st.phase[0];
     const me = st.players.find((p) => p.id === myId);
-    const key = JSON.stringify([today, quota, day, night, st.buried, st.score, st.nails, st.boards, st.cash, st.gates, me && me.inf, st.players.map((p) => [p.id, p.name, p.color])]);
+    const key = JSON.stringify([today, quota, day, night, st.buried, st.score, st.nails, st.boards, st.cash, st.coffins, st.gates, me && me.inf, st.players.map((p) => [p.id, p.name, p.color])]);
     if (key === lastTasks) return;
     lastTasks = key;
     const pct = quota ? Math.min(1, today / quota) : 0;
@@ -131,6 +132,7 @@ export function createUI(ctx) {
       + `<div class="task"><div class="line"><span>Laid to rest</span><b>${st.buried ?? 0}</b></div><div class="line"><span>Peace points</span><b>${st.score ?? 0}</b></div></div>`
       + '<div class="gq-head">Supplies</div>'
       + `<div class="task res"><span>Nails <b>${st.nails ?? 0}</b></span><span>Boards <b>${st.boards ?? 0}</b></span><span>Cash <b>$${st.cash ?? 0}</b></span></div>`
+      + `<div class="task res"><span>Coffins in stock <b>${st.coffins ?? 0}</b></span></div>`
       + `<div class="gq-head">Crew</div><ul class="crew">${st.players.map((p) => `<li style="--c:${p.color}">${esc(p.name)}${p.id === myId ? ' <em>you</em>' : ''}</li>`).join('')}</ul>`
       + `<div class="health ${me && me.inf ? 'sick' : ''}">${me && me.inf ? '☣ infected' : '♥ healthy'}</div>`;
   };

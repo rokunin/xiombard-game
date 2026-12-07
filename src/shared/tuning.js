@@ -52,6 +52,12 @@ export const TUNING = {
   pairCoffinSpeed: 6.2 * 0.9, // two carrying a coffin: running speed x 0.9, no stamina
   crewWork: (n) => (n >= 3 ? 2.5 : n === 2 ? 2 : 1), // digging, filling, repairing together: total speed
 
+  // --- coffins: built at the workbench by the shed (a timing game), kept in the stockroom ---
+  coffinStock: 2,         // coffins in the stockroom at the start of the run (one more lies on the stock table)
+  craftNotes: 8,          // beats in one go at the workbench
+  craftHits: 6,           // ... hit in time to finish a coffin
+  craftBeat: 0.6,         // seconds between beats
+
   // --- plots ---
   plotsStart: 10,         // marked at the start (2 rows of 5); more rows are marked when the morning needs them
 };

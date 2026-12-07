@@ -20,6 +20,7 @@ const I = new THREE.Matrix4();
 
 // batch: the yard's static Batch. Returns { roof, setDay(k) }.
 export function buildMorgue(scene, batch) {
+  let boardMat = null, costumeMat = null; // the jobs board's chalk and the costumes, dimmed at night
   const Mg = MORGUE, R = rng(4711), w = batch.sub(I);
   const plaster = spec('#6a5a72', { pat: P.planks, p1: 0.3, rim: 0.8 }), floor = spec(PAL.woodLight, { pat: P.planks, p1: 0.35 });
   const cx = (Mg.x0 + Mg.x1) / 2, cz = (Mg.z0 + Mg.z1) / 2, wd = Mg.x1 - Mg.x0, dp = Mg.z1 - Mg.z0;
@@ -83,61 +84,97 @@ export function buildMorgue(scene, batch) {
   w(G.box, spec('#b9c4d6', { rim: 1.6 }), M([dr.x, 1.55, Mg.z1 - 0.21], [0, 0, 0], [0.72, 1.32, 0.02]), 0);
   const Rk = Mg.rack, rz = Rk.z0 + ((OUTFITS.length - 1) * Rk.dz) / 2;
   w(G.cyl6, MAT.iron, M([Rk.x + 0.2, Rk.y + 0.42, rz], [Math.PI / 2, 0, 0], [0.025, OUTFITS.length * Rk.dz + 0.3, 0.025]), 0.008);
-  // The costumes on show, one per outfit, each on a wooden hanger hooked over the rail. They face into the hall (+x):
-  // u runs along the wall (z), up is y, and every piece is a thin slab, so the shapes read like garments on a rack.
-  OUTFITS.forEach((o, i) => {
-    const z = Rk.z0 + i * Rk.dz, x = Rk.x + 0.22, top = Rk.y + 0.3;
-    // hook and hanger: a curl over the rail and a little wooden triangle
-    w(G.tube6, MAT.iron, M([x, Rk.y + 0.38, z], [0, 0, 0], [0.01, 0.1, 0.01]), 0);
-    for (const s of [-1, 1]) w(G.box, MAT.boardLight, M([x, top + 0.04, z + s * 0.1], [s * -0.42, 0, 0], [0.025, 0.025, 0.24]), 0.006);
-    const slab = (c, y, dz, h, wdt, rot = 0, depth = 0.07, fx = 0) => w(G.box, c, M([x + fx, y, z + dz], [rot, 0, 0], [depth, h, wdt]), 0.01);
-    const sleeves = (c, y, wdt = 0.38) => { for (const s of [-1, 1]) slab(c, y, s * (wdt / 2 + 0.03), 0.34, 0.08, s * 0.18); };
-    if (o.id === 'tux') {
-      const black = spec('#1c1822'), white = spec('#f2eee6'), red = spec('#9a1d34');
-      slab(black, top - 0.24, 0, 0.46, 0.38);                               // jacket
-      for (const s of [-1, 1]) slab(black, top - 0.62, s * 0.09, 0.32, 0.09, s * -0.06); // tails
-      sleeves(black, top - 0.22);
-      slab(white, top - 0.14, 0, 0.26, 0.11, 0, 0.02, 0.04);                // shirt front
-      for (const s of [-1, 1]) w(G.cone4, red, M([x + 0.06, top - 0.03, z + s * 0.035], [s * Math.PI / 2, 0, 0], [0.03, 0.06, 0.02]), 0); // bow tie
-      for (let k = 0; k < 2; k++) w(G.sphLo, white, M([x + 0.05, top - 0.24 - k * 0.07, z], [0, 0, 0], 0.012), 0);
-    } else if (o.id === 'sailor') {
-      const white = spec('#f2eee2'), navy = spec('#2c3e70', { pat: P.stripes, p1: 2 }), red = spec('#c8343a');
-      slab(white, top - 0.2, 0, 0.4, 0.36);                                 // blouse
-      sleeves(white, top - 0.2, 0.36);
-      slab(navy, top - 0.04, 0, 0.14, 0.4, 0, 0.03, 0.04);                  // the square collar
-      w(G.cone4, red, M([x + 0.07, top - 0.16, z], [Math.PI, 0, 0], [0.05, 0.14, 0.02]), 0); // neckerchief
-      for (const s of [-1, 1]) slab(spec('#2c3e70'), top - 0.62, s * 0.09, 0.42, 0.15, s * 0.05); // bell-bottoms
-    } else if (o.id === 'clown') {
-      const yel = spec('#f0c23a', { pat: P.stripes, p1: 4 }), red = spec('#d8433a');
-      slab(yel, top - 0.26, 0, 0.5, 0.46, 0, 0.12);                         // a baggy smock
-      sleeves(red, top - 0.22, 0.46);
-      w(G.cyl6, spec('#f4efe4'), M([x, top - 0.02, z], [0, 0, 0], [0.13, 0.05, 0.2]), 0.008); // ruff
-      ['#3a7fd8', '#4fc06a', '#d8433a'].forEach((c, k) => w(G.sphLo, spec(c), M([x + 0.07, top - 0.14 - k * 0.12, z], [0, 0, 0], 0.035), 0)); // pompoms
-      w(G.cone4, spec('#4fc06a', { pat: P.stripes, p1: 3 }), M([x, top + 0.2, z + 0.12], [0.4, 0, 0], [0.07, 0.2, 0.07]), 0.008); // a party hat on the hook
-    } else if (o.id === 'gown') {
-      const purple = spec('#6b3a7a'), lilac = spec('#e9d9f0');
-      slab(purple, top - 0.13, 0, 0.26, 0.26);                              // bodice
-      w(G.cone6, spec('#4e2860'), M([x, top - 0.62, z], [0, 0, 0], [0.24, 0.78, 0.24]), 0.01); // a long skirt
-      slab(lilac, top - 0.27, 0, 0.05, 0.28, 0, 0.09);                      // sash
-      w(G.sphLo, lilac, M([x + 0.07, top - 0.27, z + 0.1], [0, 0, 0], 0.04), 0); // a bow on the sash
-    } else {
-      const stripe = spec('#5d6f8c', { pat: P.stripes, p1: 6 }), cream = spec('#e8e2d4');
-      slab(stripe, top - 0.2, 0, 0.4, 0.36);                                // pajama top
-      sleeves(stripe, top - 0.2, 0.36);
-      for (let k = 0; k < 3; k++) w(G.sphLo, cream, M([x + 0.05, top - 0.08 - k * 0.11, z], [0, 0, 0], 0.014), 0);
-      for (const s of [-1, 1]) slab(stripe, top - 0.6, s * 0.09, 0.36, 0.15);           // trousers
-      w(G.cone4, stripe, M([x, top + 0.14, z - 0.13], [-0.9, 0, 0], [0.06, 0.26, 0.06]), 0.008); // a floppy nightcap
-      w(G.sphLo, cream, M([x, top + 0.2, z - 0.25], [0, 0, 0], 0.03), 0);
-    }
-  });
-  // 4 the stock table, a low trestle in front of the stockroom door (west wall)
-  const sk = Mg.stock;
-  w(G.box, MAT.planks, M([sk.x, sk.top - 0.05, sk.z], [0, 0, 0], [sk.hx * 2, 0.1, sk.hz * 2]), 0.016);
+  // The costumes on show, one per outfit, on wooden hangers along the rail, each with its name on a card: painted the
+  // way the outfit looks on a body (uSuit in chars/material.js), so what hangs here is what the body will wear. One
+  // canvas holds all five; each costume is a cut-out facing into the hall, spaced so none overlaps the next.
+  {
+    const CW = 220, CH = 470, cv = document.createElement('canvas'); cv.width = CW * OUTFITS.length; cv.height = CH;
+    const g = cv.getContext('2d'), INK = '#120d1a';
+    const shape = (x0, path, fill) => { g.save(); g.translate(x0, 0); g.beginPath(); path(g); g.closePath(); g.fillStyle = fill; g.fill(); g.lineWidth = 6; g.strokeStyle = INK; g.stroke(); g.restore(); };
+    const clipTo = (x0, path, draw) => { g.save(); g.translate(x0, 0); g.beginPath(); path(g); g.closePath(); g.clip(); draw(); g.restore(); };
+    // a shirt/jacket body with sleeves; long: down to the knees; skirt: a gown flaring to the floor
+    const top = (g2, long = false) => { g2.moveTo(70, 40); g2.lineTo(150, 40); g2.lineTo(205, 70); g2.lineTo(200, 190); g2.lineTo(168, 190); g2.lineTo(165, long ? 300 : 230); g2.lineTo(55, long ? 300 : 230); g2.lineTo(52, 190); g2.lineTo(20, 190); g2.lineTo(15, 70); };
+    const trousers = (g2) => { g2.moveTo(62, 228); g2.lineTo(158, 228); g2.lineTo(168, 430); g2.lineTo(118, 430); g2.lineTo(110, 300); g2.lineTo(102, 430); g2.lineTo(52, 430); };
+    const gown = (g2) => { g2.moveTo(75, 40); g2.lineTo(145, 40); g2.lineTo(165, 150); g2.lineTo(210, 440); g2.lineTo(10, 440); g2.lineTo(55, 150); };
+    const dot = (x, y, r, c) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = c; g.fill(); };
+    OUTFITS.forEach((o, i) => {
+      const x0 = i * CW;
+      if (o.id === 'tux') { // black jacket with tails, a white shirt front in a V, a red bow tie, buttons
+        shape(x0, (q) => { q.moveTo(95, 290); q.lineTo(60, 400); q.lineTo(108, 300); }, '#1c1822');
+        shape(x0, (q) => { q.moveTo(125, 290); q.lineTo(160, 400); q.lineTo(112, 300); }, '#1c1822');
+        shape(x0, (q) => top(q), '#1c1822');
+        shape(x0, (q) => { q.moveTo(82, 40); q.lineTo(138, 40); q.lineTo(110, 200); }, '#f2eee6');
+        shape(x0, (q) => { q.moveTo(86, 46); q.lineTo(110, 58); q.lineTo(86, 70); }, '#a01c34');
+        shape(x0, (q) => { q.moveTo(134, 46); q.lineTo(110, 58); q.lineTo(134, 70); }, '#a01c34');
+        for (let k = 0; k < 3; k++) dot(x0 + 110, 110 + k * 30, 6, '#120d1a');
+      } else if (o.id === 'sailor') { // white blouse, a navy square collar with a white stripe, a red knot, navy trousers
+        shape(x0, (q) => trousers(q), '#2c3e70');
+        shape(x0, (q) => top(q), '#f2eee2');
+        shape(x0, (q) => { q.moveTo(52, 40); q.lineTo(168, 40); q.lineTo(168, 95); q.lineTo(110, 150); q.lineTo(52, 95); }, '#2c3e70');
+        g.strokeStyle = '#f2eee2'; g.lineWidth = 6; g.beginPath(); g.moveTo(x0 + 62, 50); g.lineTo(x0 + 62, 90); g.lineTo(x0 + 110, 136); g.lineTo(x0 + 158, 90); g.lineTo(x0 + 158, 50); g.stroke();
+        shape(x0, (q) => { q.moveTo(96, 140); q.lineTo(124, 140); q.lineTo(118, 175); q.lineTo(102, 175); }, '#c8343a');
+        clipTo(x0, (q) => top(q), () => { g.fillStyle = '#2c3e70'; g.fillRect(0, 205, CW, 30); });
+      } else if (o.id === 'clown') { // a baggy white smock with big red, yellow and blue polka dots, a ruff, pompom buttons
+        shape(x0, (q) => top(q, true), '#f4efe4');
+        clipTo(x0, (q) => top(q, true), () => { const cs = ['#d8433a', '#f0c23a', '#3a6fd0']; let n = 0; for (let y = 80; y < 300; y += 46) for (let x = 10 + (y % 92 ? 23 : 0); x < 220; x += 46) dot(x, y, 13, cs[n++ % 3]); });
+        shape(x0, (q) => { for (let k = 0; k <= 10; k++) { const a = Math.PI * (k / 10); q.lineTo(110 - Math.cos(a) * 70, 36 + Math.sin(a) * 26 + (k % 2) * 8); } }, '#fbf8f2');
+        for (let k = 0; k < 3; k++) dot(x0 + 110, 120 + k * 55, 14, '#d8433a');
+      } else if (o.id === 'gown') { // a long purple gown in folds, a lace neckline, a pale sash
+        shape(x0, (q) => gown(q), '#6b3a7a');
+        clipTo(x0, (q) => gown(q), () => {
+          g.strokeStyle = 'rgba(30,10,40,0.45)'; g.lineWidth = 5;
+          for (let k = -3; k <= 3; k++) { g.beginPath(); g.moveTo(110 + k * 8, 170); g.lineTo(110 + k * 30, 440); g.stroke(); }
+          g.fillStyle = '#e9d9f0'; g.fillRect(0, 150, CW, 22);
+        });
+        for (let k = 0; k < 6; k++) dot(x0 + 80 + k * 12, 46, 7, '#efe4f4');
+      } else { // pajamas: cream and blue stripes, a collar, buttons, and the trousers
+        const stripes = () => { for (let x = 0; x < CW; x += 26) { g.fillStyle = '#5d6f8c'; g.fillRect(x, 0, 12, CH); } };
+        shape(x0, (q) => trousers(q), '#e8e2d4'); clipTo(x0, (q) => trousers(q), stripes);
+        shape(x0, (q) => top(q), '#e8e2d4'); clipTo(x0, (q) => top(q), stripes);
+        shape(x0, (q) => { q.moveTo(80, 40); q.lineTo(110, 78); q.lineTo(140, 40); }, '#5d6f8c');
+        for (let k = 0; k < 4; k++) dot(x0 + 110, 100 + k * 32, 6, '#f6f2e8');
+        g.save(); g.translate(x0, 0); g.lineWidth = 6; g.strokeStyle = INK; g.beginPath(); top(g); g.closePath(); g.stroke(); g.restore();
+      }
+      // the hanger's name card at the bottom of the cell
+      g.fillStyle = '#e9dcbc'; g.fillRect(x0 + 30, CH - 40, CW - 60, 34); g.strokeStyle = '#6a4a52'; g.lineWidth = 3; g.strokeRect(x0 + 30, CH - 40, CW - 60, 34);
+      g.fillStyle = '#231d33'; g.font = 'bold 22px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(o.label, x0 + CW / 2, CH - 23, CW - 70);
+    });
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, fog: true });
+    costumeMat = mat;
+    const geos = [], gw = 0.4, gh = gw * CH / CW;
+    OUTFITS.forEach((o, i) => {
+      const z = Rk.z0 + i * Rk.dz, x = Rk.x + 0.22, topY = Rk.y + 0.36;
+      // hook and wooden hanger (static)
+      w(G.tube6, MAT.iron, M([x, Rk.y + 0.4, z], [0, 0, 0], [0.01, 0.08, 0.01]), 0);
+      for (const sgn of [-1, 1]) w(G.box, MAT.boardLight, M([x, topY - 0.02, z + sgn * 0.09], [sgn * -0.42, 0, 0], [0.025, 0.025, 0.22]), 0.006);
+      const pg = new THREE.PlaneGeometry(gw, gh);
+      const uv = pg.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k)) / OUTFITS.length);
+      pg.rotateY(Math.PI / 2).translate(x, topY - gh / 2 + 0.04, z);
+      geos.push(pg);
+    });
+    const costumes = new THREE.Mesh(mergeGeometries(geos), mat);
+    costumes.name = 'costumes';
+    scene.add(costumes);
+  }
+  // 5 the stock table: the end of the belt. Coffins built in the workshop ride in through a slot in the south wall
+  // (a dark rubber-flap curtain, a hood outside) on rollers across the table top.
+  const sk = Mg.stock, bs = Mg.beltSlot, bw = bs.x1 - bs.x0, bc = (bs.x0 + bs.x1) / 2;
+  w(G.box, MAT.woodDark, M([sk.x, sk.top - 0.06, sk.z], [0, 0, 0], [sk.hx * 2, 0.08, sk.hz * 2]), 0.016);
   legs(sk, sk.top - 0.1, MAT.woodDark, 0.1);
-  const sd = Mg.stockDoor, sdc = (sd[0] + sd[1]) / 2, sdw = sd[1] - sd[0];
-  w(paintBox(sdw, 2.1, 0.07), spec('#33243a', { pat: P.door, p1: sdw / 2, p2: 1.05 }), M([Mg.x0 + 0.1, 1.05, sdc], [0, Math.PI / 2, 0]), 0.012);
-  for (const z of sd) w(G.box, MAT.board, M([Mg.x0 + 0.12, 1.1, z], [0, 0, 0], [0.1, 2.2, 0.14]), 0.012);
-  w(G.box, MAT.board, M([Mg.x0 + 0.12, 2.22, sdc], [0, 0, 0], [0.1, 0.14, sdw + 0.3]), 0.012);
+  for (let i = 0; i < 9; i++) w(G.cyl6, MAT.iron, M([sk.x, sk.top - 0.005, sk.z - sk.hz + 0.08 + i * ((sk.hz * 2 - 0.16) / 8)], [0, 0, Math.PI / 2], [0.035, sk.hx * 2 - 0.1, 0.035]), 0); // rollers
+  for (const sx of [-1, 1]) w(G.box, MAT.iron, M([sk.x + sx * (sk.hx - 0.02), sk.top + 0.03, sk.z], [0, 0, 0], [0.04, 0.08, sk.hz * 2]), 0); // side rails
+  for (let i = 0; i < 7; i++) w(G.box, spec('#140f1c'), M([bs.x0 + 0.21 + i * ((bw - 0.42) / 6), (bs.y0 + bs.y1) / 2, Mg.z0 - 0.02], [0, 0, (i % 2 ? 1 : -1) * 0.04], [bw / 7 - 0.02, bs.y1 - bs.y0, 0.02]), 0); // rubber flaps
+  w(G.box, MAT.board, M([bc, bs.y1 + 0.06, Mg.z0], [0, 0, 0], [bw + 0.3, 0.12, 0.3]), 0.012); // the slot's frame
+  for (const x of [bs.x0, bs.x1]) w(G.box, MAT.board, M([x, (bs.y0 + bs.y1) / 2, Mg.z0], [0, 0, 0], [0.1, bs.y1 - bs.y0 + 0.1, 0.3]), 0.012);
+  w(G.box, MAT.boardDark, M([bc, (bs.y1 + 0.1) / 2, Mg.z0 - Mg.t - 0.55], [0, 0, 0], [bw + 0.12, bs.y1 + 0.1, 1.1]), 0.014); // the hood outside
+  w(G.box, MAT.boardDark, M([bc, bs.y1 + 0.16, Mg.z0 - Mg.t - 0.57], [0.18, 0, 0], [bw + 0.3, 0.06, 1.25]), 0.014); // its little roof
+  // the workshop doorway in the west wall: an open frame with a lintel (the workbench stands just outside, under an awning)
+  const sd = Mg.workshopDoor, sdc = (sd[0] + sd[1]) / 2, sdw = sd[1] - sd[0];
+  for (const z of sd) w(G.box, MAT.board, M([Mg.x0, 1.15, z], [0, 0, 0], [0.3, 2.3, 0.14]), 0.012);
+  w(G.box, MAT.board, M([Mg.x0, 2.36, sdc], [0, 0, 0], [0.32, 0.14, sdw + 0.3]), 0.012);
+  w(G.box, MAT.stone, M([Mg.x0 - 0.35, 0.05, sdc], [0, 0, 0], [0.6, 0.1, sdw]), 0.012); // a step
   // 5 the chapel corner by the south wall: a draped bier, two tall candles at its ends, the charm board on the wall
   // (the charms themselves are painted on a quad below, with the signs' material)
   const cp = Mg.chapel, rk = Mg.charmRack;
@@ -205,7 +242,7 @@ export function buildMorgue(scene, batch) {
   scene.add(roof);
 
   // lettering: one canvas, one sign per 128-pixel row: the two outside, then one over each station inside
-  const SIGNS = [['MORGUE', 64], ['DELIVERIES', 60], ['INTAKE', 60], ['REGISTRY', 58], ['DRESSING', 58], ['STOCKROOM', 54], ['OFFICE', 60], ['CHAPEL', 60], ['LOST & FOUND', 52], ['POLICE!', 62], ['NO DELIVERY', 50]];
+  const SIGNS = [['MORGUE', 64], ['DELIVERIES', 60], ['INTAKE', 60], ['REGISTRY', 58], ['DRESSING', 58], ['WORKSHOP', 56], ['OFFICE', 60], ['CHAPEL', 60], ['LOST & FOUND', 52], ['POLICE!', 62], ['NO DELIVERY', 50]];
   const CW = 512, CH = 128 * SIGNS.length, canvas = document.createElement('canvas');
   canvas.width = CW; canvas.height = CH;
   const g = canvas.getContext('2d'), tex = new THREE.CanvasTexture(canvas);
@@ -225,12 +262,12 @@ export function buildMorgue(scene, batch) {
   const signAt = (i, wm, m) => quad(0, i * 128, CW, 128, wm, wm / 4, m);
   signAt(0, 1.68, M([dc, 2.68, Mg.z0 - 0.2], [0, Math.PI, 0.04]));
   signAt(1, 2.1, M([hc, 2.5, Mg.z1 + 0.2], [0, 0, 0.04]));
-  // inside: on the north wall over the stations (facing into the hall), the stockroom's over its door
+  // inside: on the north wall over the stations (facing into the hall), the workshop's over its doorway
   const north = (x, tilt) => M([x, 2.45, Mg.z1 - 0.2], [0, Math.PI, tilt]);
   signAt(2, 1.2, north(Mg.table.x, 0.03));
   signAt(3, 1.2, north(Mg.desk.x, -0.04));
   signAt(4, 1.2, north(Mg.dress.x + 1.25, 0.05));
-  signAt(5, 1.3, M([Mg.x0 + 0.2, 2.55, sdc], [0, Math.PI / 2, -0.03]));
+  signAt(5, 1.3, M([Mg.x0 + 0.2, 2.65, sdc], [0, Math.PI / 2, -0.03]));
   signAt(6, 1.1, north(Mg.office[0].c[0], -0.02));
   signAt(7, 1.2, M([Mg.chapel.x, 2.45, Mg.z0 + 0.2], [0, 0, -0.04])); // on the south wall over the bier, facing into the hall
   signAt(8, 1.3, M([Mg.windows.lost.x, 2.4, Mg.z0 + 0.2], [0, 0, 0.03]));
@@ -320,6 +357,40 @@ export function buildMorgue(scene, batch) {
     scene.add(portal, shutter, plate);
     return { k, portal, clerk, shutter, card: cd, open: 0, state: 0, mood: -1 };
   });
+  // The jobs board: a school chalkboard on the south wall beside the door, the day's jobs written in chalk (drawn into a
+  // canvas at runtime, with a little jitter and smudge so it reads as chalk), in a wooden frame with a chalk tray.
+  {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 560;
+    const g = c.getContext('2d'), R2 = rng(808);
+    g.fillStyle = '#23402f'; g.fillRect(0, 0, 1024, 560);
+    for (let i = 0; i < 40; i++) { // old wiped-off chalk
+      g.fillStyle = `rgba(230,235,220,${0.03 + R2() * 0.04})`;
+      g.beginPath(); g.ellipse(R2() * 1024, R2() * 560, 60 + R2() * 160, 18 + R2() * 40, R2() * 3, 0, Math.PI * 2); g.fill();
+    }
+    const chalk = (text, x, y, size, col = '#eeeee4') => {
+      g.font = `${size}px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive`;
+      for (let k = 0; k < 3; k++) { g.fillStyle = col; g.globalAlpha = 0.45; g.fillText(text, x + (R2() - 0.5) * 2.5, y + (R2() - 0.5) * 2.5); }
+      g.globalAlpha = 1;
+    };
+    chalk("TODAY'S JOBS", 330, 82, 64, '#f2e6a0');
+    g.strokeStyle = 'rgba(242,230,160,0.7)'; g.lineWidth = 4; g.beginPath(); g.moveTo(320, 98); g.lineTo(720, 94); g.stroke();
+    [['1.', 'Take them in at the hatch'], ['2.', 'Register  ·  Dress  ·  Bless'], ['3.', 'Build a coffin (workbench by the shed)'],
+      ['4.', 'Into the coffin  ·  lid  ·  nails'], ['5.', 'Dig  ·  Bury  ·  Light the candles']]
+      .forEach(([n, t], i) => { chalk(n, 70, 170 + i * 76, 44, '#f6b8b8'); chalk(t, 130, 170 + i * 76, 44); });
+    chalk('Guard the gates at night!', 540, 535, 34, '#bfe6ff');
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const bx = 1.9, by = 1.62, bz = Mg.z0 + Mg.t + 0.025, bw = 2.3, bh = bw * 560 / 1024;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshBasicMaterial({ map: tex, fog: true }));
+    board.position.set(bx, by, bz);
+    board.name = 'jobs-board';
+    scene.add(board);
+    boardMat = board.material;
+    // the frame and the chalk tray (static, in the yard's batch)
+    for (const [x, y, sx, sy] of [[bx, by + bh / 2 + 0.04, bw + 0.16, 0.08], [bx, by - bh / 2 - 0.04, bw + 0.16, 0.08], [bx - bw / 2 - 0.04, by, 0.08, bh], [bx + bw / 2 + 0.04, by, 0.08, bh]])
+      w(G.box, MAT.board, M([x, y, bz - 0.005], [0, 0, 0], [sx, sy, 0.05]), 0.01);
+    w(G.box, MAT.boardDark, M([bx, by - bh / 2 - 0.1, bz + 0.05], [0, 0, 0], [bw * 0.9, 0.04, 0.1]), 0.008);
+    w(G.box, spec('#f2f0e6'), M([bx + 0.5, by - bh / 2 - 0.065, bz + 0.05], [0, 0.4, 0], [0.09, 0.025, 0.025]), 0); // a stick of chalk
+  }
   // the button's cap: pushed in and gone dark red while today's deliveries are off
   const capOn = toon('#7a1e1a', { mottle: 0.3 }), capOff = toon('#e0402e', { mottle: 0.3, rim: 1.3 });
   const cap = part(new THREE.CylinderGeometry(0.17, 0.2, 0.12, 20).rotateX(Math.PI / 2), capOff, { outline: 0.012 });
@@ -342,6 +413,8 @@ export function buildMorgue(scene, batch) {
       glow.mesh.visible = lampsOn(k) > 0;
       if (LIGHTING_C) for (let i = 0; i < glow.count; i++) glow.set(i, day3(0.75, 0.75, 0.40, k), day3(1, 1, 0.65, k));
       textMat.color.setScalar(0.5 + 0.5 * k); // the paper is not a lamp: dimmer at night
+      if (boardMat) boardMat.color.setScalar(0.42 + 0.48 * k); // the board too (chalk catches the lamplight)
+      if (costumeMat) costumeMat.color.setScalar(0.45 + 0.5 * k);
       countMat.color.copy(textMat.color);
     },
     // n bodies in the hearse; parked: it is waiting at the hatch (away and empty shows a dash)

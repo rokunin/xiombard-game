@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { noise, noiseExtra } from './noise.glsl.js';
-import { MOON_DIR, DAY, SUN, dayGLSL } from './toon.js';
+import { MOON_DIR, DAY, SUN, dayGLSL, GLOOM } from './toon.js';
 
 // Storybook sky: a painted gradient with a glow band at the horizon, a huge pale moon with a halo, twinkling stars,
 // long dry-brush streaks high up and three rows of cumulus clouds painted on a cylinder around the viewer like a
@@ -131,14 +131,14 @@ export function createSky(horizon = new THREE.Color('#2a2344')) {
         // ---- gradient (display space) ----
         vec3 zen = day3(vec3(0.04, 0.05, 0.19), vec3(0.2, 0.14, 0.4), vec3(0.17, 0.47, 0.85));
         vec3 mid = day3(vec3(0.21, 0.12, 0.4), vec3(0.66, 0.34, 0.48), vec3(0.56, 0.8, 0.95));
-        zen = mix(zen, vec3(0.42, 0.47, 0.72), artDay());
-        mid = mix(mid, vec3(0.58, 0.52, 0.70), artDay());
+        zen = mix(zen, mix(vec3(0.42, 0.47, 0.72), vec3(0.27, 0.27, 0.40), ${GLOOM.toFixed(2)}), artDay()); // gloom: overcast
+        mid = mix(mid, mix(vec3(0.58, 0.52, 0.70), vec3(0.44, 0.39, 0.50), ${GLOOM.toFixed(2)}), artDay());
         vec3 glow = uHorizon * day3(1.28, 1.12, 1.03) + day3(vec3(0.03, 0.02, 0.02), vec3(0.04, 0.02, 0.0), vec3(0.01, 0.0, -0.01));
         glow *= 1.0 + 0.3 * side * (1.0 - smoothstep(0.2, 0.55, k));
         // the low sun sets the horizon on fire on its own side, a rose band on the far side
         glow = mix(glow, vec3(1.0, 0.62, 0.36), sunSide * dusk * 0.85);
         glow = mix(glow, glow * vec3(1.06, 1.0, 0.92), sunSide * smoothstep(0.5, 1.0, k));
-        glow = mix(glow, mix(vec3(0.70, 0.47, 0.60), vec3(1.0, 0.65, 0.43), pow(sunSide, 0.25)), artDay());
+        glow = mix(glow, mix(mix(vec3(0.70, 0.47, 0.60), vec3(0.52, 0.40, 0.50), ${GLOOM.toFixed(2)}), mix(vec3(1.0, 0.65, 0.43), vec3(0.82, 0.55, 0.42), ${GLOOM.toFixed(2)}), pow(sunSide, 0.25)), artDay());
         vec3 col = mix(mid, zen, smoothstep(0.1, 0.85, hh));
         col = mix(col, glow, exp(-hh * day3(9.0, 4.5, 4.0)));
         // painted wash: big soft value variation so the sky is not a flat ramp
