@@ -20,7 +20,26 @@ export const INK = '#120d1a'; // outline color
 export const DAY = { value: 0 };
 // The sun's shadow map (view/sun.js fills it every frame by day): every material that uses lightingGLSL shares
 // these uniform objects — call shareLight(material) after creating it.
-export const SUN = { uSunMap: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunOn: { value: 0 }, uSunTexel: { value: 1 / 2048 }, uSunTime: { value: 0 }, uLightDbg: { value: 0 } };
+// uMoonDir / uSunAz / uSunLift: where the moon and the sun are on their arcs right now (setSkyArc): the vectors are
+// MOON_DIR and SUN_AZ themselves, moved in place, so the JS twins and the shaders always agree.
+export const SUN = { uSunMap: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunOn: { value: 0 }, uSunTexel: { value: 1 / 2048 }, uSunTime: { value: 0 }, uLightDbg: { value: 0 },
+  uMoonDir: { value: MOON_DIR }, uSunAz: { value: SUN_AZ }, uSunLift: { value: 1 } };
+// The sun and the moon cross the sky through their half of the day (decided 2026-12-04, after the first playtest):
+// t = 0 rising, 0.5 at the middle, 1 setting. At the middle they stand exactly where the lighting guide puts them
+// (MOON_DIR / SUN_AZ as authored); before and after they are lower and swung to the side. The sun waits at its
+// sunrise spot through the night and the moon at its moonrise spot through the day, so the dusk and dawn blends of
+// the key light (keyDir) always run between the right two places.
+const MOON_BASE = MOON_DIR.clone(), SUN_BASE = SUN_AZ.clone(), MOON_E = Math.asin(MOON_BASE.y);
+const SWING_SUN = 1.0, SWING_MOON = 0.8; // radians of azimuth from rise to set
+const _yaw = new THREE.Vector3(0, 1, 0);
+export function setSkyArc(t, night) {
+  t = Math.min(1, Math.max(0, t));
+  const sun = night ? 0 : t, moon = night ? t : 0;
+  SUN_AZ.copy(SUN_BASE).applyAxisAngle(_yaw, (sun - 0.5) * SWING_SUN);
+  SUN.uSunLift.value = 0.35 + 0.65 * Math.sin(Math.PI * sun);
+  const e = 0.2 + (MOON_E - 0.2) * Math.sin(Math.PI * moon), h = new THREE.Vector3(MOON_BASE.x, 0, MOON_BASE.z).normalize().applyAxisAngle(_yaw, (moon - 0.5) * SWING_MOON);
+  MOON_DIR.set(h.x * Math.cos(e), Math.sin(e), h.z * Math.cos(e));
+}
 export function shareLight(m) {
   m.uniforms.uDay = DAY;
   Object.assign(m.uniforms, SUN);
@@ -44,7 +63,7 @@ export function dayColor(hex, k, out) {
 }
 export const lampsOn = (k = DAY.value) => 1 - (LIGHTING_C ? 0.65 : 1) * sstep(0.45, 0.8, clamp01(k));
 export function sunDir(k = DAY.value, out = new THREE.Vector3()) {
-  const e = -0.08 + (LIGHTING_C ? 0.38 : 0.5) * sstep(0.25, 1, clamp01(k)); // low lateral key in the selected sunset look
+  const e = -0.08 + (LIGHTING_C ? 0.38 : 0.5) * SUN.uSunLift.value * sstep(0.25, 1, clamp01(k)); // low lateral key in the selected sunset look
   return out.set(SUN_AZ.x * Math.cos(e), Math.sin(e), SUN_AZ.z * Math.cos(e));
 }
 // The lighting rig (docs/lighting-guide.md): every light has a job. Linear multipliers of the surface color,
@@ -89,8 +108,9 @@ export const dayGLSL = /* glsl */ `
 #ifndef XIOM_DAY
 #define XIOM_DAY
 uniform float uDay;
-const vec3 MOON = ${L(MOON_DIR)};
-const vec3 SUN_AZ = ${L(SUN_AZ)};
+uniform vec3 uMoonDir; uniform vec3 uSunAz; uniform float uSunLift; // where they are on their arcs (setSkyArc)
+#define MOON uMoonDir
+#define SUN_AZ uSunAz
 float dayK() { return clamp(uDay, 0.0, 1.0); }
 float artDay() { return ${LIGHTING_C ? '1.0' : '0.0'} * smoothstep(0.55, 0.95, dayK()); }
 float day3(float n, float d, float y) { float k = dayK(); return k < 0.5 ? mix(n, d, smoothstep(0.0, 0.5, k)) : mix(d, y, smoothstep(0.5, 1.0, k)); }
@@ -101,7 +121,7 @@ float dayPaint() { return smoothstep(0.35, 0.9, dayK()); }
 float duskAmt() { return 1.0 - abs(dayK() * 2.0 - 1.0); }
 float lampsOn() { return 1.0 - ${LIGHTING_C ? '0.65' : '1.0'} * smoothstep(0.45, 0.8, dayK()); }
 vec3 sunDir() {
-  float e = -0.08 + ${LIGHTING_C ? '0.38' : '0.5'} * smoothstep(0.25, 1.0, dayK());
+  float e = -0.08 + ${LIGHTING_C ? '0.38' : '0.5'} * uSunLift * smoothstep(0.25, 1.0, dayK());
   return vec3(SUN_AZ.x * cos(e), sin(e), SUN_AZ.z * cos(e));
 }
 vec3 keyDir() {

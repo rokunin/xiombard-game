@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Character } from '../chars/index.js';
 import { CP, NCREW, shovelHoldDir } from '../shared/crew.js';
 import { keyLight } from '../shaders/toon.js';
-import { buildShovel } from './models/shovel.js';
+import { buildShovel, buildHammer } from './models/shovel.js';
 import { buildCharmStack } from './models/charms.js';
 
 // One character in the game (a digger of the crew, a zombie, a dog, or a body waiting to be buried): six empty
@@ -29,6 +29,13 @@ export function buildCrew(rig, opts = {}) {
     shovel.quaternion.copy(mount);
     groups[CP.armR].add(shovel);
     groups[CP.armR].userData.shovel = shovel;
+    // the hammer takes the shovel's place while they nail a lid or repair a gate
+    const hammer = buildHammer();
+    hammer.position.copy(shovel.position); hammer.quaternion.copy(shovel.quaternion);
+    hammer.scale.setScalar(1.6); // cartoon size, so it reads from across the yard
+    hammer.visible = false;
+    groups[CP.armR].add(hammer);
+    groups[CP.armR].userData.hammer = hammer;
     // the chapel's charms, a stack of discs in the same mitten, shown instead of the shovel while held (see setState and
     // frame in view.js: it is kept upright and facing where the digger faces)
     const charm = buildCharmStack();
@@ -53,12 +60,14 @@ export function buildCrew(rig, opts = {}) {
     u.uRimCol.value.copy(key.shade).multiplyScalar(0.35);
     u.uNoHead.value = noHead ? 1 : 0;
   }
-  // a body that got up at night wears a zombie's face, goes green and earthy until it lies down again
+  // a body that got up at night (a special) wears a zombie's face, goes green and earthy and glows, still in the
+  // clothes it was buried in, until it lies down again
   const face = k.face || 0, grime = k.grime || 0;
   function setRisen(on) {
     u.uFace.value = on ? 1 : face;
-    u.uTint.value.set(0.33, 0.47, 0.27, on ? 0.75 : 0);
-    u.uGrime.value = on ? 0.7 : grime;
+    u.uTint.value.set(0.36, 0.72, 0.3, on ? 0.8 : 0);
+    u.uGrime.value = on ? 0.6 : grime;
+    u.uGlow.value = on ? 1 : 0;
   }
   // a digger's mood shows on the face (0 calm, 1 focused, 2 straining, 3 angry; see crewMood in chars/material.js)
   const setMood = (m) => { u.uMood.value = m; };

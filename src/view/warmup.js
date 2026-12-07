@@ -44,6 +44,8 @@ export async function warmUp(view, onProgress = () => {}) {
   cast.add(new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), starMaterial)); // stars over a stunned head
   cast.add(new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), portalMaterial(true))); // the view through an open hand-in window
   cast.add(new THREE.Mesh(view.shadowGeo, view.shadowMat));
+  cast.add(new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(document.createElement('canvas')), side: THREE.DoubleSide, alphaTest: 0.5, fog: true }))); // a toe tag (view.js)
+  cast.add(new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), new THREE.LineBasicMaterial({ color: '#3a2a30', fog: true }))); // its string
 
   // start compiling: the scene and the cast into the scene's target, each post pass into its own
   const { sceneTarget, passes } = view.post.prepare();

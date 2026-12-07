@@ -9,7 +9,7 @@ import { COFFIN } from '../shared/layout.js';
 // pleated lining, bevels, carved motifs, inscriptions, cracks, moss, windows, the grille, spokes, hubcaps,
 // curls) is painted here from a per-vertex paint space, so one object is one draw call plus its ink hull.
 // Per vertex: color (base color, linear), aK = (paint id, three params), aQ = four more params,
-// aP / aPN = position (meters) and normal in the paint space of the part, aRig = which moving part it rides on (truck only: 1-4 wheels, 5-6 rear doors).
+// aP / aPN = position (meters) and normal in the paint space of the part, aRig = which moving part it rides on (truck only: 1-4 wheels, 5-6 rear doors, 7 the side door at the hatch, which slides).
 // Lighting is the shared toon lighting (lightingGLSL) with the shared day/night uniform, like toon().
 
 export const PAINT = {
@@ -33,7 +33,7 @@ attribute vec3 color; attribute vec4 aK; attribute vec4 aQ; attribute vec3 aP; a
 varying vec3 vN; varying vec3 vW; varying vec3 vCol; varying vec4 vK; varying vec4 vQ; varying vec3 vP; varying vec3 vON;
 #ifdef RIG
 attribute float aRig;
-uniform vec3 uPivot[7]; uniform float uSpin; uniform float uGate;
+uniform vec3 uPivot[8]; uniform float uSpin; uniform float uGate; uniform float uSide;
 #endif
 #include <common>
 #include <fog_pars_vertex>
@@ -43,7 +43,8 @@ void main() {
   vec3 pos = position, nor = normal;
   #ifdef RIG
   int r = int(aRig + 0.5);
-  if (r > 0) { mat3 R = r >= 5 ? rotY((r == 5 ? 1.3 : -1.3) * uGate) : rotZ(uSpin); pos = uPivot[r] + R * (pos - uPivot[r]); nor = R * nor; }
+  if (r == 7) pos.x += uSide; // the side door slides along the coach (meters)
+  else if (r > 0) { mat3 R = r >= 5 ? rotY((r == 5 ? 1.3 : -1.3) * uGate) : rotZ(uSpin); pos = uPivot[r] + R * (pos - uPivot[r]); nor = R * nor; }
   #endif
   vec4 w = modelMatrix * vec4(pos, 1.0); vW = w.xyz;
   vN = normalize(mat3(modelMatrix) * nor);
@@ -630,7 +631,7 @@ export function propPaint({ rig = false } = {}) {
   if (!rig && shared) return shared;
   const m = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, rig ? {
-      uPivot: { value: Array.from({ length: 7 }, () => new THREE.Vector3()) }, uSpin: { value: 0 }, uGate: { value: 0 },
+      uPivot: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uSpin: { value: 0 }, uGate: { value: 0 }, uSide: { value: 0 },
     } : {}]),
     vertexShader: vert, fragmentShader: frag, fog: true, defines: rig ? { RIG: 1 } : {},
   });
@@ -643,7 +644,7 @@ export function propPaint({ rig = false } = {}) {
 const hullVert = /* glsl */ `
 uniform float uThick;
 attribute float aRig;
-uniform vec3 uPivot[7]; uniform float uSpin; uniform float uGate;
+uniform vec3 uPivot[8]; uniform float uSpin; uniform float uGate; uniform float uSide;
 #include <common>
 #include <fog_pars_vertex>
 mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
@@ -651,7 +652,8 @@ mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 
 void main() {
   vec3 pos = position, nor = normal;
   int r = int(aRig + 0.5);
-  if (r > 0) { mat3 R = r >= 5 ? rotY((r == 5 ? 1.3 : -1.3) * uGate) : rotZ(uSpin); pos = uPivot[r] + R * (pos - uPivot[r]); nor = R * nor; }
+  if (r == 7) pos.x += uSide; // the side door slides along the coach (meters)
+  else if (r > 0) { mat3 R = r >= 5 ? rotY((r == 5 ? 1.3 : -1.3) * uGate) : rotZ(uSpin); pos = uPivot[r] + R * (pos - uPivot[r]); nor = R * nor; }
   mat4 mv = modelViewMatrix;
   vec3 s2 = vec3(dot(mv[0].xyz, mv[0].xyz), dot(mv[1].xyz, mv[1].xyz), dot(mv[2].xyz, mv[2].xyz));
   vec3 n = normalize(mat3(mv) * (nor / s2));
@@ -674,6 +676,6 @@ export function rigHullMat(paint, thick) {
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uThick: { value: thick }, uInk: { value: new THREE.Color(INK) } }]),
     vertexShader: hullVert, fragmentShader: hullFrag, side: THREE.BackSide, fog: true,
   });
-  for (const k of ['uPivot', 'uSpin', 'uGate']) m.uniforms[k] = paint.uniforms[k];
+  for (const k of ['uPivot', 'uSpin', 'uGate', 'uSide']) m.uniforms[k] = paint.uniforms[k];
   return m;
 }

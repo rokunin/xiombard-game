@@ -13,12 +13,15 @@
 // Incidents (each counted once per run):
 //   through   the body's middle crossed a wall box's center plane while alongside it (not through an opening)
 //   deep      a player sphere sank more than 8 cm into a static box (the ground of a dug plot excepted)
-//   stuck     after the run, walking back the way it came for 0.6 s moved the digger less than 30 cm
+//   stuck     after the run, 0.6 s of walking back, left, right or on each moved the digger less than 30 cm
 //   pinched   (information, not a failure) touching from two opposing sides at once for a quarter of a second or
 //             longer: blocked by a gap narrower than a digger, say
 //   flung     the physics added speed: horizontal speed rose by more than 1.2 m/s in one step beyond what steering
 //             adds, or went above 7 m/s (running is 6.2)
 //   popped    shoved upward without a jump: upward speed above 2 m/s
+//   yanked    compared with what the stick alone would make of last step's velocity: faster by more than 0.6 m/s, or
+//             turned more than 100 degrees from it (a surface can only take parts of a motion away)
+//   air-jump  a jump began with more than 15 cm of air under the feet (a double jump off an edge met in mid-air)
 //   sank      the feet below the ground's top (y < -0.06) outside a dug plot
 //   lost      the sim put the player back at the spawn (fell out of the world)
 //   inside    a knocked-down digger got up inside the morgue though they fell outside it, or the other way round
@@ -103,7 +106,7 @@ function runScenario(sc) {
   const n = Math.round(sc.secs / STEP);
   for (let i = 0; i < n; i++) {
     if (sc.each) sc.each(sim, ps, i);
-    const wasGrounded = p.grounded, before = sim.feet(p).clone();
+    const wasGrounded = p.grounded, before = sim.feet(p).clone(), jumpT0 = p.jumpT;
     sim.step(STEP);
     if (p.rag) { // knocked down: watch the ragdoll's parts instead
       for (const rb of p.rag.bodies) maxSpeed = Math.max(maxSpeed, rb.velocity.length());
@@ -139,12 +142,26 @@ function runScenario(sc) {
     if (wedgeT >= 0.25) add('pinched', { normals: cons });
     // flung: speed the physics added (steering adds at most 14h of the gap to the running speed per step)
     const hs = Math.hypot(v.x, v.z), hs0 = Math.hypot(prev.x, prev.z), sp = sc.run ? 6.2 : 3.6;
-    const steerGain = Math.max(0, sp - hs0) * Math.min(1, STEP * (wasGrounded ? 14 : 3));
+    const steerGain = Math.max(0, sp - hs0) * Math.min(1, STEP * (p.grounded ? 14 : 3)); // p.grounded: what the sim steered with this step
     maxSpeed = Math.max(maxSpeed, Math.hypot(hs, v.y));
     if (hs > 7) add('flung', { speed: +hs.toFixed(2) });
     else if (hs - hs0 - steerGain > 1.2) add('flung', { gain: +(hs - hs0 - steerGain).toFixed(2) });
     if (v.y > 2 && v.y - prev.y > 0.5 && Math.abs(sim.time - p.jumpT) > 0.02) add('popped', { vy: +v.y.toFixed(2) });
+    // yanked: the direction of travel changed in one step more than sliding along something allows (a slide that turns
+    // you by an angle keeps at most its cosine of your speed), or turned you round
+    // what the stick alone makes of last step's velocity (the sim steers toward it by 14h on the ground, 3h in the air,
+    // grounded as the sim saw it at the start of this step, which is what p.grounded holds after it);
+    // a surface can only take parts of that away, so ending up faster, or turned more than 100 degrees from it, is a yank
+    {
+      const k = Math.min(1, STEP * (p.grounded ? 14 : 3)), mz = p.input.mz || 0;
+      const ex = prev.x + (Math.sin(p.yaw) * sp * mz - prev.x) * k, ez = prev.z + (Math.cos(p.yaw) * sp * mz - prev.z) * k, he = Math.hypot(ex, ez);
+      const turn = Math.abs(Math.atan2(ex * v.z - ez * v.x, ex * v.x + ez * v.z));
+      if (hs > he + 0.6 || (he > 1.5 && hs > 1 && turn > (100 * Math.PI) / 180)) add('yanked', { turn: Math.round((turn * 180) / Math.PI), speed: +hs.toFixed(2), expected: +he.toFixed(2) });
+    }
     if (q.y < -0.06 && !inPlot(q.x, q.z)) add('sank', { y: +q.y.toFixed(3) });
+    // a jump that began with nothing under the feet (a double jump off an edge met in mid-air); the feet stand on an edge
+    // anywhere under the capsule's round bottom (capsule.js: FOOT_Y), so look for the floor over its whole radius
+    if (p.jumpT !== jumpT0) { const fl = Math.max(...[[0, 0], ...Array.from({ length: 16 }, (_, k) => [Math.cos((k * Math.PI) / 8) * 0.32, Math.sin((k * Math.PI) / 8) * 0.32])].map(([ox, oz]) => sim.groundY(before.x + ox, before.y + 0.3, before.z + oz))); if (before.y - fl > 0.15) add('air-jump', { feet: +before.y.toFixed(2), above: +(before.y - fl).toFixed(2) }); }
     // the first-person eye (view.js: over the feet, EYE_FWD forward, at the head's height + 6 cm) closer to a solid
     // face than the corners of the camera's near plane (near 0.06 m: ~0.09 m to its corners at 74 degrees and 16:9):
     // the view cuts into the wall and shows what is behind it
@@ -152,18 +169,24 @@ function runScenario(sc) {
     for (const bx of BOXES) if (!bx.ground && depthIn(bx, eye[0], eye[1], eye[2], NEAR_REACH) > 0) { add('see-through', { what: what(bx), box: bx.c.map((c) => +c.toFixed(2)) }); break; }
     prev = v.clone();
   }
-  // can they get out? walk back the way they came for 0.6 s: less than 30 cm and they are stuck
+  // can they get out? walk for 0.6 s each way: less than 30 cm every way and they are stuck
   if (!p.rag && !sc.knock && !sc.still) {
     Object.assign(p.input, { mz: 0, run: false, jump: false });
     for (let i = 0; i < 90; i++) { // land first (in the air there is little control); a jump may have just begun
       sim.step(STEP);
       if (i > 3 && p.grounded && Math.abs(p.body.velocity.y) < 0.5) break;
     }
-    const q0 = p.body.position.clone();
-    p.input.mz = -1;
-    for (let i = 0; i < 36; i++) sim.step(STEP);
+    // back the way it came first, then left, right and on: stuck only if none of them gets it 30 cm away
+    let free = false;
+    for (const [mx, mz] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+      const q0 = p.body.position.clone();
+      Object.assign(p.input, { mx, mz });
+      for (let i = 0; i < 36; i++) sim.step(STEP);
+      const q1 = p.body.position;
+      if (Math.hypot(q1.x - q0.x, q1.z - q0.z) >= 0.3) { free = true; break; }
+    }
     const q1 = p.body.position;
-    if (Math.hypot(q1.x - q0.x, q1.z - q0.z) < 0.3) inc.push({ kind: 'stuck', t: sc.secs, at: [q1.x, q1.y, q1.z], normals: (p.ccHits || []).map((hh) => hh.n) });
+    if (!free) inc.push({ kind: 'stuck', t: sc.secs, at: [q1.x, q1.y, q1.z], normals: (p.ccHits || []).map((hh) => hh.n) });
   }
   if (sc.end) { const msg = sc.end(sim, ps); if (msg) inc.push({ kind: 'bad-end', t: sc.secs, at: [p.body.position.x, p.body.position.y, p.body.position.z], normals: [], msg }); }
   if (sc.knock) { // where did they get up?
@@ -196,6 +219,20 @@ const walking = [
   ...sweep('hatch-out', [hatchX, M.z1], Math.PI, D),
   ...sweep('hatch-in', [hatchX + 1.0, M.z1], 0, D.filter((d) => d > 1.6)),
   ...sweep('hatch-jamb', [M.hatch[0] + 0.1, M.z1], Math.PI, D),
+  // hugging a wall at a run (the stick a little into it) past the door and the jambs, and round the building's corners
+  ...[0.15, 0.3, 0.5].flatMap((into) => [
+    { name: `hug-S-out@${into}`, group: 'hug wall S outside past the door', from: [M.x0 + 1.5, M.z0 - 0.6], yaw: Math.PI / 2 - into, secs: 5 },
+    // (a coffin stands on the chapel bier on this line; diggers meet coffins through the physics engine, not the
+    // controller, so bumping into it or landing on its edge jolts a little: allowed until coffins are made solid)
+    { name: `hug-S-in@${into}`, group: 'hug wall S inside past the door', from: [M.x0 + 2, M.z0 + 0.6], yaw: Math.PI / 2 + into, secs: 5, allow: ['yanked', 'flung'] },
+    { name: `hug-N-out@${into}`, group: 'hug wall N outside to the corner', from: [M.x1 - 6, M.z1 + 0.6], yaw: Math.PI / 2 + into, secs: 2.5 },
+    { name: `hug-E-out@${into}`, group: 'hug wall E outside to the corner', from: [M.x1 + 0.6, M.z1 - 2], yaw: Math.PI + into, secs: 3 },
+  ]),
+  // rounding a corner: along a wall, then the stick swings round it (as a player steers round)
+  ...[[M.x1 - 4, M.z0 - 0.6, Math.PI / 2, -1, 'round the SE corner'], [M.x1 - 4, M.z1 + 0.6, Math.PI / 2, 1, 'round the NE corner'], [M.door[0] - 3, M.z0 - 0.6, Math.PI / 2, 1, 'round the jamb into the door'], [M.door[1] + 3, M.z0 - 0.6, -Math.PI / 2, -1, 'round the other jamb into the door']].flatMap(([x, z, yaw, turn, label]) => [0.35, 0.55, 0.8].map((t0) => ({
+    name: `round ${label}@${t0}`, group: label, from: [x, z], yaw, secs: 2.5,
+    each: (sim, ps, i) => { const t = i / 60, y = yaw + turn * Math.min(1, Math.max(0, (t - t0) * 3)) * (Math.PI / 2); ps[0].yaw = ps[0].input.yaw = y; },
+  }))),
   // tables and furniture inside, jumped onto (they stand half a meter from the walls: see the gaps)
   ...sweep('intake-table', [M.table.x, M.table.z - M.table.hz], 0, D.filter((d) => d < 3)),
   ...sweep('chapel-bier', [M.chapel.x, M.chapel.z + M.chapel.hz], Math.PI, D.filter((d) => d < 3)),
@@ -205,6 +242,12 @@ const walking = [
   { name: 'seams-plot-rims', from: [-13, 3.2 + PLOT_HALF.z + 0.25], yaw: Math.PI / 2, secs: 5 },
   { name: 'flat-control', from: [-20, -8], yaw: Math.PI / 2, secs: 3 },
   ...sweep('lantern', [LANTERNS[0][0], LANTERNS[0][1]], 0, range(1, 3, 0.5)),
+  // every lantern post, met off-center (the post brushes the digger's side) from four directions, the jump at every phase
+  ...LANTERNS.flatMap(([x, z], li) => [0, Math.PI / 2, Math.PI, -Math.PI / 2].flatMap((yaw) => [-0.3, 0.15].flatMap((off) =>
+    sweep(`lantern${li}-side`, [x + Math.cos(yaw) * off, z - Math.sin(yaw) * off], yaw, range(0.8, 3.2, 0.3)).map((s) => ({ ...s, group: 'lantern posts, off-center' }))))),
+  // the building's outer corners, run at diagonally, the jump at every phase
+  ...[[M.x0, M.z0, -1, -1], [M.x1, M.z0, 1, -1], [M.x0, M.z1, -1, 1], [M.x1, M.z1, 1, 1]].flatMap(([x, z, sx, sz]) => [-0.25, 0, 0.25].flatMap((skew) =>
+    sweep(`corner${sx}${sz}`, [x + sx * 0.12, z + sz * 0.12], Math.atan2(-sx, -sz) + skew, range(0.8, 3.5, 0.3)).map((s) => ({ ...s, group: 'outer corners, diagonal' })))),
   ...sweep('tree', [DECOR.trees[4].x, DECOR.trees[4].z], 0, range(1, 3, 0.5)),
   ...sweep('headstone', [DECOR.stones[3].x, DECOR.stones[3].z], 0.2, range(1, 3, 0.25)),
   ...sweep('fence', [0, -FENCE], Math.PI, range(1, 3, 0.25)),
@@ -253,7 +296,7 @@ const scenarios = [
 ].filter((s) => !only || s.name.includes(only) || s.group.includes(only));
 
 // ---- run and report ----
-const KINDS = ['through', 'deep', 'stuck', 'flung', 'popped', 'sank', 'lost', 'inside', 'see-through', 'bad-end'];
+const KINDS = ['through', 'deep', 'stuck', 'flung', 'yanked', 'popped', 'air-jump', 'sank', 'lost', 'inside', 'see-through', 'bad-end'];
 const INFO = ['pinched']; // shown, not failures
 const groups = new Map();
 for (const sc of scenarios) {

@@ -1,12 +1,14 @@
 import { View } from './view/view.js';
 import { Sim } from './sim/game.js';
 import { hostRoom, joinRoom, routeOf, joinLobby } from './net.js';
-import { unlockAudio } from './audio.js';
+import { unlockAudio, setVolume, sfx } from './audio.js';
+import { createUI } from './ui.js';
 import { touch, initTouch, isTouchDevice, canTouch, setTouchMode, goLandscape } from './touch.js';
 import { OUTFITS, RITES, CANDLES, MAX_CANDLES } from './shared/layout.js';
 import { drawCharm } from './view/models/charms.js';
 import { createBots } from './sim/bots.js';
 import { warmUp } from './view/warmup.js';
+import { setSkyArc } from './shaders/toon.js';
 
 const $ = (id) => document.getElementById(id);
 // which build is this? Shown at the bottom edge, on the menu and in the game (see build-info.js); the middle of the
@@ -60,7 +62,9 @@ function setFirstPerson(on) {
 }
 setFirstPerson(new URLSearchParams(location.search).get('view') !== 'third');
 // g/th/fl/pk count presses (one-shot actions survive a dropped packet); pv is the outfit picked with the last pk
-const input = { mx: 0, mz: 0, yaw: look.yaw, run: false, jump: false, dig: false, g: 0, th: 0, fl: 0, pk: 0, pv: 0, cw: 0, cc: 0, cn: 1, us: 0, wk: 0, tc: 0 };
+// lmb: the left button is held (at a plot to dig or fill it digs, like F; see digZone in the sim)
+const input = { mx: 0, mz: 0, yaw: look.yaw, run: false, jump: false, dig: false, lmb: false, g: 0, th: 0, fl: 0, pk: 0, pv: 0, cw: 0, cc: 0, cn: 1, us: 0, wk: 0, tc: 0 };
+let lmbHeld = false;
 let choosing = false; // the host says my outfit choice is open (dressing table)
 const pickOutfit = (i) => { input.pv = i; input.pk++; };
 // cw: the chapel charm I want in hand (index into RITES), sent with every input; the host applies it while I hold the charms
@@ -71,25 +75,32 @@ let myCandles = null; // [color, count, name] from the host while my candle choi
 const setCandles = (c, n) => { input.cc = Math.max(0, Math.min(CANDLES.length - 1, c)); input.cn = Math.max(1, Math.min(MAX_CANDLES, n)); };
 addEventListener('wheel', (e) => {
   if (!playing || !e.deltaY) return;
-  if (myCharm >= 0) pickCharm(myCharm + Math.sign(e.deltaY));
+  if (choosing && choiceN) moveChoice(Math.sign(e.deltaY)); // the outfit or name choice: the wheel moves the highlight
+  else if (myCharm >= 0) pickCharm(myCharm + Math.sign(e.deltaY));
   else if (myCandles) setCandles(myCandles[0], myCandles[1] - Math.sign(e.deltaY)); // wheel up: one more
 }, { passive: true });
 let playing = false;
 const SENS = 0.0024;
+let sensK = 1, invertY = false; // from the settings (ui.js)
 
 addEventListener('keydown', (e) => {
   if (!playing || e.target.tagName === 'INPUT') return;
   if (e.repeat) return;
+  // Esc: the menu. With the mouse locked the browser takes that Esc to free the pointer, and the menu opens from
+  // pointerlockchange below; otherwise it toggles here. Closing it with Esc locks the mouse again.
+  if (e.code === 'Escape') { if (ui.open) { ui.close(); lockPointer(); } else ui.show(); return; }
+  if (e.code === 'KeyN') { notePinned = !notePinned; lastCard = ''; }
   keys.add(e.code);
+  if (choosing && choiceN && (e.code === 'KeyE' || e.code === 'Enter')) { pickOutfit(choiceSel); return; } // take the highlighted one
   if (e.code === 'KeyE') input.g++;
   if (e.code === 'KeyQ') input.th++;
   if (e.code === 'KeyR') input.fl++;
   if (e.code === 'KeyU') input.us++; // unstick: wriggle out of whatever you got wedged in
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  if (digit && choosing && +digit[1] <= OUTFITS.length) pickOutfit(+digit[1] - 1);
+  if (digit && choosing && +digit[1] <= choiceN) pickOutfit(+digit[1] - 1); // an outfit or a name: the host knows which choice is open
   else if (digit && myCharm >= 0 && +digit[1] <= RITES.length) pickCharm(+digit[1] - 1);
   else if (digit && myCandles && +digit[1] <= CANDLES.length) setCandles(+digit[1] - 1, myCandles[1]);
-  if (e.code === 'KeyH') $('help').classList.toggle('open');
+  if (e.code === 'KeyH') ui.toggleHelp();
   if (e.code === 'KeyV') setFirstPerson(!view.firstPerson);
   if (e.code === 'Space') e.preventDefault();
 });
@@ -104,14 +115,22 @@ function lockPointer() {
 canvas.addEventListener('pointerdown', (e) => {
   if (!playing || e.pointerType !== 'mouse') return;
   unlockAudio();
+  if (ui.open) { ui.close(); lockPointer(); return; } // a click on the game resumes
   if (document.pointerLockElement !== canvas) { lockPointer(); return; }
-  if (e.button === 0) input.wk++; // left click: swing the shovel (E picks things up)
+  if (e.button === 0 && choosing && choiceN) { pickOutfit(choiceSel); return; } // a click takes the highlighted one
+  if (e.button === 0) { input.wk++; lmbHeld = true; } // left click: swing the shovel (E picks things up), or dig at a plot
   if (e.button === 2) input.th++;
+});
+addEventListener('pointerup', (e) => { if (e.button === 0) lmbHeld = false; });
+addEventListener('blur', () => { lmbHeld = false; });
+// The mouse freed while playing (Esc, or the window lost focus): open the menu, unless we freed it ourselves.
+document.addEventListener('pointerlockchange', () => {
+  if (playing && !touch.active && document.pointerLockElement !== canvas && !ui.open && !$('over').classList.contains('open')) ui.show(); // not over the defeat screen
 });
 addEventListener('mousemove', (e) => {
   if (!playing || document.pointerLockElement !== canvas) return;
-  look.yaw -= e.movementX * SENS;
-  look.pitch = clampPitch(look.pitch + e.movementY * SENS);
+  look.yaw -= e.movementX * SENS * sensK;
+  look.pitch = clampPitch(look.pitch + e.movementY * SENS * sensK * (invertY ? -1 : 1));
 });
 
 function readInput(dt) {
@@ -126,6 +145,7 @@ function readInput(dt) {
   input.run = k('ShiftLeft') || k('ShiftRight') || touch.run;
   input.jump = k('Space') || touch.jump;
   input.dig = k('KeyF') || touch.dig;
+  input.lmb = lmbHeld && document.pointerLockElement === canvas;
   input.yaw = look.yaw;
   return input;
 }
@@ -155,6 +175,26 @@ function playerName() {
   return n;
 }
 
+function makeBots(n) {
+  const q = new URLSearchParams(location.search);
+  bots = createBots(sim, { work: q.has('botwork'), ...(q.has('botlog') ? { log: (m) => (window.__botlog || (window.__botlog = [])).push(m) } : {}) });
+  for (let i = 0; i < n; i++) bots.add(); // each takes the next free crew member and its name
+}
+// "Zombies in town": the host starts the run over with the same crew (guests are welcomed into the new game; ids
+// carry on counting so nothing from the old one is mixed in).
+function restart() {
+  if (!sim) return;
+  const q = new URLSearchParams(location.search), old = sim, nBots = bots ? bots.ids.length : 0;
+  sim = new Sim({ dayLen: +q.get('daylen') || 0, nightLen: +q.get('nightlen') || 0, startId: old.nextId, version: old.version + 1 });
+  myId = sim.addPlayer(playerName()).id;
+  view.myId = myId;
+  makeBots(nBots);
+  for (const [conn, g] of guests) { g.id = sim.addPlayer(g.name).id; g.ver = -1; if (conn.open) conn.send({ t: 'welcome', id: g.id }); }
+  window.__xiom = { sim, view, look, bots };
+  $('over').classList.remove('open');
+  lockPointer();
+}
+
 async function host() {
   unlockAudio();
   setStatus('Opening the graveyard gates...');
@@ -164,9 +204,7 @@ async function host() {
   myId = sim.addPlayer(playerName()).id;
   // AI teammates so nobody digs alone: ?bots=N (0..5), 3 by default; they step aside for joining humans
   // ?botlog: what the bots are up to; ?botwork: bots run the whole chain (by default they just stand outside)
-  bots = createBots(sim, { work: q.has('botwork'), ...(q.has('botlog') ? { log: (m) => (window.__botlog || (window.__botlog = [])).push(m) } : {}) });
-  const nBots = Math.max(0, Math.min(5, +(new URLSearchParams(location.search).get('bots') ?? 3)));
-  for (let i = 0; i < nBots; i++) bots.add(); // each takes the next free crew member and its name
+  makeBots(Math.max(0, Math.min(5, +(q.get('bots') ?? 3))));
   window.__xiom = { sim, view, look, bots };
   view.myId = myId;
   startPlaying();
@@ -188,7 +226,7 @@ function onGuest(conn) {
       // a bot steps aside so the yard never holds more than six diggers
       if (bots.ids.length && 1 + guests.size + bots.ids.length >= 6) bots.remove(bots.ids[bots.ids.length - 1]);
       const p = sim.addPlayer(msg.name);
-      guests.set(conn, { id: p.id, ver: -1 });
+      guests.set(conn, { id: p.id, ver: -1, name: msg.name });
       conn.send({ t: 'welcome', id: p.id });
       view.toast(`${p.name} joined the night shift`, [0, 3, 8], true);
       advertise();
@@ -240,9 +278,9 @@ function showRoom(code, note) {
 }
 
 // The delivery note card: who this is, what they should wear, and the laying-to-rest checklist.
-let lastCard = '';
+let lastCard = '', notePinned = false; // N pins the last note you saw open (me.memo), wherever you are
 function renderCard(me) {
-  const c = me && me.card, key = JSON.stringify(c);
+  const live = me && me.card, c = live || (notePinned && me ? me.memo : null), key = JSON.stringify([c, !live && notePinned]);
   if (key === lastCard) return;
   lastCard = key;
   const el = $('card');
@@ -252,23 +290,38 @@ function renderCard(me) {
   const closed = c.stage === 'closed' || c.stage === 'nailed', dressed = c.outfit !== 'Plain shroud';
   el.innerHTML = `<h3>DELIVERY NOTE</h3><div class="who">${escapeHtml(c.name)}</div><div>wants: ${escapeHtml(c.suit.toLowerCase())}</div>`
     + `<div>blessing: ${escapeHtml(c.rite)} · candles: ${escapeHtml(c.cand)}</div><ul>`
-    + li(c.tagOk, c.tag ? `name tag: ${escapeHtml(c.tag)}` : 'register at the desk (name tag)', c.tag && !c.tagOk)
+    + li(c.tagOk, c.tag ? `toe tag: ${escapeHtml(c.tag)}` : 'registry desk: the toe tag', c.tag && !c.tagOk)
     + li(c.suitOk, dressed ? `wearing: ${escapeHtml(c.outfit.toLowerCase())}` : 'dress at the dressing table', dressed && !c.suitOk)
     + li(c.riteOk, c.blessed ? `blessed with the ${escapeHtml(c.blessed)}` : 'bless them at the chapel', c.blessed && !c.riteOk)
-    + li(c.stage === 'coffin' || closed, 'in a coffin') + li(closed, 'lid closed') + li(c.stage === 'nailed', 'nailed shut (calms them)')
-    + li(false, 'buried, then candles at the headstone') + '</ul>';
+    + li(c.stage === 'coffin' || closed, 'in a coffin') + li(closed, 'lid closed') + li(c.stage === 'nailed', 'nailed shut (a bad grave digs out slower)')
+    + li(false, 'buried, then candles at the headstone') + '</ul>'
+    + (live ? '' : `<span class="pinned">the last note you saw · ${touch.active ? 'NOTE' : 'N'} to put it away</span>`);
 }
 
 // The outfit choice at the dressing table: a list of the outfits, picked with keys 1-5 or a tap.
+// The outfit choice (dressing table) and the name choice (registry desk) share one panel. One row is highlighted:
+// the wheel (or the mouse over a row) moves the highlight and E, Enter or a click takes it; keys 1-5 or a tap take a
+// row at once.
+let choiceKey = '', choiceN = 0, choiceSel = 0;
+function showChoice() { $('wardrobe').querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === choiceSel)); }
+function moveChoice(d) { choiceSel = (choiceSel + d + choiceN) % choiceN; showChoice(); }
 function renderWardrobe(me) {
-  const open = !!(me && me.choose);
+  const names = me && me.nm, open = !!(me && (me.choose || names));
+  const key = names ? 'n:' + names.join('|') : open ? 'outfits' : '';
   const el = $('wardrobe');
-  if (open === choosing && el.childElementCount) return;
   choosing = open;
+  if (key === choiceKey) return;
+  choiceKey = key;
   el.classList.toggle('show', open);
-  if (!open || el.childElementCount) return;
-  el.innerHTML = '<h3>DRESS THEM IN</h3>' + OUTFITS.map((o, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${escapeHtml(o.label)}</button>`).join('')
-    + `<small>${touch.active ? 'THROW to cancel' : 'Q to cancel'}</small>`;
+  el.innerHTML = '';
+  if (!open) return;
+  const items = names || OUTFITS.map((o) => o.label);
+  choiceN = items.length;
+  el.innerHTML = `<h3>${names ? 'WRITE ON THE TOE TAG' : 'DRESS THEM IN'}</h3>` + items.map((t, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${escapeHtml(t)}</button>`).join('')
+    + `<small>${names ? 'check the name on the note<br>' : ''}${touch.active ? 'tap one · THROW to cancel' : 'wheel to choose · E or click to take · 1-' + items.length + ' · Q to cancel'}</small>`;
+  choiceSel = 0;
+  showChoice();
+  el.querySelectorAll('button').forEach((b, i) => b.addEventListener('pointerenter', () => { choiceSel = i; showChoice(); }));
   for (const b of el.querySelectorAll('button')) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pickOutfit(+b.dataset.i); });
 }
 
@@ -279,8 +332,8 @@ function renderCharms(me) {
   el.classList.toggle('show', ch >= 0);
   if (ch < 0) return;
   if (!el.childElementCount) {
-    el.innerHTML = RITES.map((r, i) => `<button data-i="${i}"><canvas width="64" height="64"></canvas><span><kbd>${i + 1}</kbd>${escapeHtml(r.label)}</span></button>`).join('')
-      + `<small>${touch.active ? 'GRAB: bless · THROW: put back' : 'wheel or 1-4 · E: bless · Q: put back'}</small>`;
+    el.innerHTML = '<h3>BLESS WITH</h3>' + RITES.map((r, i) => `<button data-i="${i}"><canvas width="64" height="64"></canvas><span><kbd>${i + 1}</kbd>${escapeHtml(r.label)}</span></button>`).join('')
+      + `<small>${touch.active ? 'GRAB: bless · THROW: put back' : 'wheel or 1-4 to pick · E: bless · Q: put back'}<br>wrong one? hold F at the bier to bless again</small>`;
     el.querySelectorAll('button').forEach((b, i) => {
       drawCharm(b.querySelector('canvas').getContext('2d'), RITES[i].id, 32, 33, 52, '#efe6d0');
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pickCharm(i); });
@@ -313,51 +366,98 @@ function renderCandles(me) {
 
 function applyState(st) {
   view.setState(st);
-  $('score').textContent = st.buried ?? st.score;
-  $('points').textContent = st.score;
-  $('nails').textContent = st.nails ?? 0;
-  $('boards').textContent = st.boards ?? 0;
-  $('cash').textContent = st.cash ?? 0;
+  if (!sim) pausedBy = st.pause || []; // a guest learns from the host who has the game paused
+  showPausedBy();
+  for (const ev of st.ev || []) if (ev.type === 'reward') ui.showReward(ev);
+  ui.renderTasks(st, myId);
   renderCard(st.players.find((p) => p.id === myId));
   renderWardrobe(st.players.find((p) => p.id === myId));
   renderCharms(st.players.find((p) => p.id === myId));
   renderCandles(st.players.find((p) => p.id === myId));
-  { const me = st.players.find((p) => p.id === myId), inf = !!(me && me.inf); document.body.classList.toggle('infected', inf); $('health').textContent = inf ? 'infected' : 'healthy'; } // only my own bite shows
+  { const me = st.players.find((p) => p.id === myId), inf = !!(me && me.inf); document.body.classList.toggle('infected', inf); } // only my own bite shows (the task list says it too)
+  document.body.classList.toggle('choosing', choosing || myCharm >= 0 || !!myCandles); // a choice is open: the hint line steps aside
   if (st.phase) {
-    const [night, left, day, light, zombies] = st.phase;
-    view.setDay?.(light);
+    const [night, left, day, light, zombies, warn, arc = 0.5] = st.phase;
+    setSkyArc(arc, !!night); // the sun and the moon cross the sky through their half
+    // the last minute before sunset: the sky reddens toward dusk (the sim's own twilight takes over at the end)
+    view.setDay?.(warn ? Math.min(light, 0.5 + 0.5 * Math.max(0, (left - 10) / 50)) : light);
+    sunsetLeft = warn ? left : -1;
     document.body.classList.toggle('night', !!night);
+    $('phase').classList.toggle('warn', !!warn);
     const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    $('phase').innerHTML = night ? `<b>Night ${day}</b> ${clock} to dawn<small>${zombies ? `${zombies} on their feet: whack them!` : 'quiet... for now'}</small>`
-      : `<b>Day ${day}</b> ${clock} to dusk<small>bury them before dark</small>`;
+    $('phase').innerHTML = night ? `<b>Night ${day}</b> ${clock} to dawn<small>${zombies ? `${zombies} on their feet: guard the gates!` : 'quiet... for now'}</small>`
+      : warn ? `<b>Day ${day}</b> ${clock} to sunset!<small>One minute to sunset!</small>` : `<b>Day ${day}</b> ${clock} to dusk<small>bury them before dark</small>`;
   }
+  showOver(st.over);
   const me = st.players.find((p) => p.id === myId);
   $('hint').textContent = me ? hintText(me.hint) : '';
   const grip = me ? me.grip : -1;
   $('grip').classList.toggle('show', grip >= 0);
   $('gripfill').style.width = `${Math.max(0, grip) * 100}%`;
   $('gripfill').style.background = grip < 0.3 ? '#e2584a' : '#cfe8a0';
-  $('players').innerHTML = st.players.map((p) => `<li style="--c:${p.color}">${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}</li>`).join('');
+}
+// "Paused by ..." at the top of every screen while anyone has the menu open
+let pausedShown = '';
+function showPausedBy() {
+  const key = hostConn || guests.size ? pausedBy.join(', ') : ''; // alone, the menu itself says it
+  if (key === pausedShown) return;
+  pausedShown = key;
+  const el = $('pausedby');
+  el.classList.toggle('show', !!key);
+  el.innerHTML = key ? `<b>Paused</b> by ${escapeHtml(key)}<small>${pausedBy.length > 1 ? 'they close their menus' : 'it closes its menu'} to play on</small>` : '';
+}
+// The run is lost (a gate broke, or a body walked off to town): the screen, with Restart for the host.
+let overShown = '';
+function showOver(over) {
+  const key = over ? over.join('|') : '';
+  if (key === overShown) return;
+  overShown = key;
+  const el = $('over');
+  el.classList.toggle('open', !!over);
+  if (!over) return;
+  const [days, buried, why] = over;
+  el.innerHTML = `<div class="gq-title">Zombies in town</div>`
+    + `<p>${why === 'walked' ? 'A body left outside the fence walked off to town.' : 'A gate gave way and they are out on the road.'}</p>`
+    + `<div class="line"><span>Days survived</span><b>${days}</b></div><div class="line"><span>Bodies buried</span><b>${buried}</b></div>`
+    + (sim ? '<button class="gq-item" id="restart">Restart</button>' : '<small>Waiting for the host to start again...</small>');
+  document.exitPointerLock?.();
+  const b = $('restart');
+  if (b) b.addEventListener('click', restart);
+}
+// The last minute before sunset: a drum that beats faster and faster.
+let sunsetLeft = -1, drumAcc = 0;
+function sunsetDrum(dt) {
+  if (sunsetLeft < 0) { drumAcc = 0; return; }
+  drumAcc += dt;
+  if (drumAcc >= 0.3 + 0.7 * Math.min(1, sunsetLeft / 60)) { drumAcc = 0; sfx('drum'); }
 }
 // Hints are written by the host in keyboard terms; on a touch screen show the button names instead.
-const TOUCH_WORDS = [[/Hold F/g, 'Hold WORK'], [/\bE:/g, 'GRAB:'], [/keys 1-5 · Q to cancel/g, 'tap one · THROW to cancel'], [/Right-click to throw/g, 'THROW to throw'], [/E to pick up/g, 'Tap GRAB'], [/E to drop/g, 'GRAB to drop'], [/Click to whack/g, 'Tap GRAB to whack'],
+const TOUCH_WORDS = [[/Hold F/g, 'Hold WORK'], [/\bE:/g, 'GRAB:'], [/(?:wheel and E, or )?[kK]eys 1-[45] · Q to cancel/g, 'tap one · THROW to cancel'], [/Right-click to throw/g, 'THROW to throw'], [/E to pick up/g, 'Tap GRAB'], [/E to drop/g, 'GRAB to drop'], [/Click to whack/g, 'Tap GRAB to whack'],
   [/Click to drop/g, 'GRAB to drop'], [/Press R/g, 'Tap LIMP']];
 const hintText = (h) => (touch.active ? TOUCH_WORDS.reduce((t, [re, w]) => t.replace(re, w), h) : h);
 const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ---------- loop ----------
 let last = performance.now();
-function tick(dt) {
+// The pause is for everyone (decided 2026-12-07): the Esc menu open on any screen, the host's or a guest's, halts the
+// game for the whole crew (unless that player turned "Pause the game" off in the settings). A guest says so in its
+// input (ps); the host eases the simulation to a halt and sends who paused it with every snapshot (st.pause), and
+// every screen shows "Paused by ...". The network keeps running all the while: dt is real time, simDt the game's.
+let timeScale = 1; // eases toward 0 while anyone has the menu open (see frame)
+let pausedBy = []; // who has the game paused right now (names)
+function tick(dt, simDt = dt) {
+  sunsetDrum(simDt);
   if (sim) {
     if (playing) sim.setInput(myId, { ...readInput(dt) });
-    bots.update(dt);
-    sim.update(dt);
+    bots.update(simDt);
+    sim.update(simDt);
     if (sim.version !== view.version) view.setEntities(sim.describe(), sim.version);
     view.setTransforms(sim.transforms(), sim.version, true);
     netAcc += dt;
     if (netAcc >= 0.05) {
       netAcc = 0;
       const st = sim.state();
+      st.pause = pausedBy;
       applyState(st);
       if (guests.size) {
         const buf = sim.transforms().buffer;
@@ -371,6 +471,7 @@ function tick(dt) {
     }
   } else if (hostConn && playing) {
     readInput(dt);
+    input.ps = ui.open && ui.settings.pause ? 1 : 0; // my menu is open: the host pauses everyone
     inAcc += dt;
     if (inAcc >= 1 / 30) { inAcc = 0; hostConn.send({ t: 'in', ...input }); }
   }
@@ -388,6 +489,21 @@ function togglePerf(on = !perf.el) {
   } else if (!on && perf.el) { perf.el.remove(); perf.el = null; }
 }
 if (/fps/.test(location.search + location.hash)) togglePerf(true);
+// the game's own interface: the task list, the controls list, rewards and the Esc menu with its settings (ui.js)
+const ui = createUI({
+  setFirstPerson, isFirstPerson: () => view.firstPerson,
+  setQuality: (q) => view.post?.setQuality?.(q), quality: () => view.post?.quality || 'high',
+  setVolume, setSens: (k) => { sensK = k; }, setInvertY: (b) => { invertY = b; },
+  togglePerf: (on) => togglePerf(!!on || /fps/.test(location.search + location.hash)),
+  solo: () => !hostConn && !guests.size,
+  leave: () => location.reload(),
+  onClose: () => {},
+});
+for (const [id, fn] of [['t-menu', () => ui.toggle()], ['t-note', () => { notePinned = !notePinned; lastCard = ''; }]]) {
+  const b = $(id);
+  if (!b) continue;
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
+}
 addEventListener('keydown', (e) => { if (e.code === 'F3') { e.preventDefault(); togglePerf(); } });
 function measure(now, dt) {
   if (!perf.el) return;
@@ -404,8 +520,16 @@ function frame(now) {
   const raw = (now - last) / 1000;
   const dt = Math.min(0.05, raw);
   last = now;
-  tick(dt);
-  if (ready) view.frame(dt, look); // nothing is drawn until warmUp has compiled the shaders: a draw would compile them on the spot
+  if (sim) { // the host decides: its own menu, or any guest's
+    pausedBy = [];
+    if (playing && ui.open && ui.settings.pause) pausedBy.push(playerName());
+    for (const g of guests.values()) { const p = sim.byId(g.id); if (p && p.input && p.input.ps) pausedBy.push(p.name); }
+  }
+  const halt = pausedBy.length > 0;
+  timeScale += ((halt ? 0 : 1) - timeScale) * Math.min(1, dt * 6);
+  if (timeScale < 0.02 && halt) timeScale = 0;
+  tick(dt, dt * timeScale);
+  if (ready) view.frame(dt * Math.max(timeScale, 0.15), look); // nothing is drawn until warmUp has compiled the shaders: a draw would compile them on the spot
   measure(now, raw);
   requestAnimationFrame(frame);
 }
@@ -490,6 +614,6 @@ if (canTouch()) {
     }
   }, { capture: true });
 }
-if (innerHeight < 520) $('help').classList.remove('open'); // keep short screens uncluttered
+try { if (innerHeight < 520 && !localStorage.getItem('gq-settings') && ui.settings.help) ui.toggleHelp(); } catch { /* storage blocked */ } // short screens start uncluttered
 const autoJoin = new URLSearchParams(location.search).get('join');
 if (autoJoin) { $('code').value = autoJoin.toUpperCase(); $('join').textContent = 'Join friends'; $('join').focus(); }

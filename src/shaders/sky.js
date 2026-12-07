@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { noise, noiseExtra } from './noise.glsl.js';
-import { MOON_DIR, DAY, dayGLSL } from './toon.js';
+import { MOON_DIR, DAY, SUN, dayGLSL } from './toon.js';
 
 // Storybook sky: a painted gradient with a glow band at the horizon, a huge pale moon with a halo, twinkling stars,
 // long dry-brush streaks high up and three rows of cumulus clouds painted on a cylinder around the viewer like a
@@ -22,7 +22,8 @@ export function createSky(horizon = new THREE.Color('#2a2344')) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uMoon: { value: MOON_DIR.clone() },
+      uMoon: { value: MOON_DIR }, // moves along its arc (setSkyArc in toon.js)
+      uMoonDir: SUN.uMoonDir, uSunAz: SUN.uSunAz, uSunLift: SUN.uSunLift,
       uHorizon: { value: new THREE.Vector3(hz.r, hz.g, hz.b) },
       uDay: DAY,
     },

@@ -144,4 +144,20 @@ export function buildShovel() {
   return s;
 }
 
+// A claw hammer for gate repairs and coffin lids, held like the shovel: the grip at the origin, the head along +y.
+// The striking face points along +x, the split claw curls back along -x: a hammer you can tell from across the yard
+// (dark iron head, a fat round face, a wooden handle with a cloth grip).
+export function buildHammer() {
+  const s = new THREE.Group(), kit = [];
+  const WOOD = '#9a6a42', IRON = '#5b5868', GRIP = '#3a2a45';
+  put(kit, new THREE.CylinderGeometry(0.019, 0.024, 0.4, 7), { c: WOOD, mot: 0.5, pos: [0, 0.13, 0] }); // the handle
+  put(kit, new THREE.CylinderGeometry(0.03, 0.03, 0.13, 7), { c: GRIP, mot: 0.6, pos: [0, -0.02, 0] }); // the cloth grip
+  put(kit, new THREE.BoxGeometry(0.12, 0.07, 0.065), { c: IRON, mot: 0.3, pos: [0.015, 0.34, 0] }); // the head
+  put(kit, new THREE.CylinderGeometry(0.045, 0.04, 0.07, 10), { c: IRON, mot: 0.3, pos: [0.105, 0.34, 0], rot: [0, 0, Math.PI / 2] }); // the round face
+  put(kit, new THREE.CylinderGeometry(0.048, 0.048, 0.012, 10), { c: '#9a98a8', mot: 0.2, pos: [0.144, 0.34, 0], rot: [0, 0, Math.PI / 2] }); // its worn striking surface
+  for (const z of [-0.018, 0.018]) put(kit, new THREE.ConeGeometry(0.016, 0.11, 5), { c: IRON, mot: 0.3, pos: [-0.085, 0.315, z], rot: [0, 0, 1.15] }); // the split claw
+  finish(kit, s, 0.009);
+  return s;
+}
+
 // ---------- corpses: a seeded wardrobe of floppy rag dolls ----------

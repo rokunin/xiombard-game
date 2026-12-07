@@ -62,8 +62,7 @@ function dressLook(base, outfit, tagged) {
       Object.assign(L, { hat: null, scarf: null });
       Object.assign(c, { mitten: '#d6d0c2', leg: '#d6d0c2', boot: '#c9c2b2' });
   }
-  // the name tag hung on them: a little pale patch on the chest
-  if (tagged) L.patches = [...(L.patches || []), [0, yB, 0.05, 0.035, '#e9dcc0']];
+  // the name tag is a toe tag now: a card on the right foot, drawn by the view (toeTag in view.js)
   return L;
 }
 

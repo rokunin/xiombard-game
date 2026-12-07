@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { toon } from '../shaders/toon.js';
-import { buildShovel } from './models/shovel.js';
+import { buildShovel, buildHammer } from './models/shovel.js';
 import { part, geo } from './models/common.js';
 import { buildCharmStack } from './models/charms.js';
 import { RITES } from '../shared/layout.js';
@@ -10,6 +10,7 @@ import { RITES } from '../shared/layout.js';
 // your digger's hand), so it runs its own little animations from what the simulation says you are doing:
 // a bob with your steps, a jab forward and down while you dig, an overhead swing when you whack.
 const SWING = 0.45; // seconds, as in the simulation
+const HAMMER = 0.4; // seconds between hammer blows (TUNING.hammerEvery)
 const REST = new THREE.Vector3(0.25, -0.27, -0.5), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const ease = (x) => x * x * (3 - 2 * x);
 
@@ -19,6 +20,14 @@ export function createViewmodel(camera) {
   shovel.scale.setScalar(0.62);
   let mitten = null;
   tool.add(shovel);
+  // the hammer, in hand instead of the shovel while nailing or repairing: its own grip, upright, face forward, and it
+  // taps away in time with the blows (one every 0.4 s, as in the simulation) for as long as the work goes on
+  const hammerGrip = new THREE.Group(), hammer = buildHammer();
+  hammer.scale.setScalar(0.85);
+  hammerGrip.add(hammer);
+  hammerGrip.visible = false;
+  root.add(hammerGrip);
+  let hammerT = 0;
   root.add(tool);
   root.visible = false;
   camera.add(root);
@@ -48,13 +57,26 @@ export function createViewmodel(camera) {
     },
     // the mitten takes the color of your digger's mittens
     setColor(hex) {
-      if (mitten) tool.remove(mitten);
+      if (mitten) { tool.remove(mitten); hammerGrip.remove(mitten.userData.twin); }
       mitten = part(geo.SPH_LO, toon(hex, { mottle: 0.3 }), { pos: [0, 0.02, 0.012], scale: [0.05, 0.062, 0.05], outline: 0.008 });
       tool.add(mitten);
+      mitten.userData.twin = mitten.clone(); // the same mitten round the hammer's grip
+      hammerGrip.add(mitten.userData.twin);
     },
     // show: draw it at all; speed: how fast you are moving (m/s); dig, swing: what the simulation says you are doing
-    update(dt, { show, speed, dig, swing }) {
+    update(dt, { show, speed, dig, swing, hammer: hm }) {
       root.visible = show;
+      hammerGrip.visible = !!hm; tool.visible = !hm;
+      if (hm) {
+        hammerT += dt;
+        const k = (hammerT % HAMMER) / HAMMER; // up slowly, then down hard; the blow lands at 0.75
+        const up = k < 0.6 ? ease(k / 0.6) : 1 - ease(Math.min(1, (k - 0.6) / 0.15));
+        const bob = Math.sin(time * 1.6) * 0.004;
+        hammerGrip.position.set(0.22, -0.36 + 0.05 * up + bob, -0.46 + 0.04 * up);
+        // head toward the work, face forward and a little down: tipped back while raised, flat on the board at the blow
+        hammerGrip.rotation.set(-0.35 + 1.05 * up, -0.25, -0.15, 'YXZ');
+        hammer.rotation.set(0, Math.PI - 0.45, 0); // seen from the side: the striking face (+x) to the left and a little forward, the claw to the right
+      } else hammerT = HAMMER * 0.6; // the first blow comes right away
       if (!show) { wasSwing = swing; return; }
       time += dt;
       if (swing && !wasSwing) swingT = 0; // a new swing starts

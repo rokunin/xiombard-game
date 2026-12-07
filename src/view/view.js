@@ -35,6 +35,47 @@ const _q = new THREE.Quaternion(), _rgb = { r: 0, g: 0, b: 0 };
 // the first-person eye sits this far ahead of the middle of the head (more and it comes too close to walls)
 export const EYE_FWD = 0.05;
 
+// The toe tag written at the registry desk: a card tied with a string to the right foot, with the name as it was
+// written (right or wrong). The text is drawn into a canvas at runtime. The card hangs from its eyelet just past the
+// tip of the foot and turns about the vertical toward the camera, so it reads from anywhere and never covers the toes
+// (updateToeTag, every frame).
+const TAG_W = 0.22, TAG_H = 0.11, EYE_X = (34 / 256) * TAG_W - TAG_W / 2; // the eyelet's place on the card
+const TAG_GEO = new THREE.PlaneGeometry(TAG_W, TAG_H).translate(-EYE_X, -TAG_H * 0.18, 0); // hung from the eyelet
+const STRING_MAT = new THREE.LineBasicMaterial({ color: '#3a2a30', fog: true });
+function toeTag(text, rig) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e9dcbc'; g.beginPath(); g.moveTo(40, 4); g.lineTo(252, 4); g.lineTo(252, 124); g.lineTo(40, 124); g.lineTo(4, 64); g.closePath(); g.fill();
+  g.strokeStyle = '#6a4a52'; g.lineWidth = 6; g.stroke();
+  g.fillStyle = '#6a4a52'; g.beginPath(); g.arc(34, 64, 9, 0, Math.PI * 2); g.fill(); // the eyelet
+  g.fillStyle = '#231d33'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const [a, ...b] = text.split(' ');
+  g.font = 'bold 30px Georgia, serif'; g.fillText(a, 148, 40, 196);
+  g.font = 'bold 40px Georgia, serif'; g.fillText(b.join(' '), 148, 88, 196);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const card = new THREE.Mesh(TAG_GEO, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: 0.5, fog: true }));
+  card.name = 'toe-tag';
+  const string = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), STRING_MAT);
+  string.frustumCulled = false;
+  const foot = rig.rest[CP.legR].y; // the leg part's center is halfway down the leg: the foot is as far below it
+  // where the string is tied (the tip of the foot) and the leg's own middle, both in the leg part's frame
+  return { card, string, tie: new THREE.Vector3(0, -foot + 0.04, 0.03) };
+}
+const _ta = new THREE.Vector3(), _tb = new THREE.Vector3();
+function updateToeTag(t, leg, belly, camera) {
+  const tie = leg.localToWorld(_ta.copy(t.tie));
+  // outward from the belly through the foot, kept level: away from the body, whichever way the legs lie
+  const out = _tb.copy(tie).sub(belly.position); out.y = 0;
+  if (out.lengthSq() < 1e-6) out.set(1, 0, 0);
+  out.normalize();
+  const c = t.card.position.copy(tie).addScaledVector(out, 0.16);
+  c.y += 0.06; // the eyelet a little above the foot, the card clear of whatever the body lies on
+  t.card.rotation.set(0, Math.atan2(camera.position.x - c.x, camera.position.z - c.z), 0);
+  const a = t.string.geometry.attributes.position;
+  a.setXYZ(0, tie.x, tie.y, tie.z); a.setXYZ(1, c.x, c.y, c.z);
+  a.needsUpdate = true;
+}
+
 export class View {
   constructor(container) {
     // post quality: ?post=high|low|off overrides; phones get the light pipeline
@@ -187,7 +228,7 @@ export class View {
     this.order = list.map((d) => {
       let e = this.ents.get(d.id);
       // a body got a name tag or new clothes, a coffin got its lid: build the model again where the old one is
-      const lookKey = `${d.outfit}|${d.tag}|${d.lid}`;
+      const lookKey = `${d.outfit}|${d.tag}|${d.lid}|${d.tagText || ''}`;
       let keep = null;
       if (e && e.lookKey !== lookKey) {
         keep = e.groups.map((g) => [g.position.clone(), g.quaternion.clone()]);
@@ -202,6 +243,8 @@ export class View {
         const groups = crew ? crew.groups : d.kind === 'coffin' ? buildCoffin(d.seed, d.lid) : d.kind === 'note' ? buildNote(d) : d.kind === 'item' ? buildOddity(d.look) : buildTruck();
         const root = new THREE.Group();
         for (const g of groups) root.add(g);
+        const tag = d.kind === 'corpse' && d.tagText ? toeTag(d.tagText, crew.rig) : null;
+        if (tag) root.add(tag.card, tag.string);
         if (crew) root.add(crew.mesh);
         let shadow = null;
         if (d.kind !== 'truck' && d.kind !== 'note') {
@@ -213,7 +256,7 @@ export class View {
         const billboards = [];
         root.traverse((o) => { if (o.userData.billboard) billboards.push(o); });
         this.billboards.push(...billboards);
-        e = { ...d, root, groups, crew, shadow, billboards, lookKey, fresh: !keep, tpos: groups.map(() => new THREE.Vector3()), tq: groups.map(() => new THREE.Quaternion()) };
+        e = { ...d, root, groups, crew, shadow, billboards, lookKey, tag, fresh: !keep, tpos: groups.map(() => new THREE.Vector3()), tq: groups.map(() => new THREE.Quaternion()) };
         if (keep) keep.forEach(([p, q], i) => { if (groups[i]) { groups[i].position.copy(p); groups[i].quaternion.copy(q); e.tpos[i].copy(p); e.tq[i].copy(q); } });
         this.ents.set(d.id, e);
       }
@@ -245,10 +288,12 @@ export class View {
     }
     this.world.setYard(st);
     this.stunned = new Set(st.stun || []);
-    st.plots.forEach(([d, f, b, seed, name, , cc = -1, cn = 0], i) => {
+    // a grave with a mistake in it glows green from the minute before sunset on (and while its tenant digs out)
+    const restlessShows = st.phase && (st.phase[0] || st.phase[5]);
+    st.plots.forEach(([d, f, b, seed, name, , cc = -1, cn = 0, act = 1, mood = 0], i) => {
       this.graves.setPlot(i, d, f, b, seed, name, this.time);
       this.graves.setCandles(i, cc, cn);
-      this.groundMat.uniforms.uPlotState.value[i] = b;
+      this.groundMat.uniforms.uPlotState.value[i] = !act ? -1 : mood === 2 ? 3 : mood === 1 && restlessShows ? 2 : b;
     });
     const pl = new Map(st.players.map((p) => [p.id, p])), risen = new Set(st.risen || []), bed = new Set(st.bed || []);
     for (const e of this.order) {
@@ -264,7 +309,9 @@ export class View {
       if (e.kind === 'digger') {
         const p = pl.get(e.id);
         const sh = e.groups[CP.armR].userData.shovel;
-        if (sh && p) sh.visible = !p.busy && !(e.id === this.myId && this.fpNow); // always in hand, except when both mittens are full (your own is the one at the camera)
+        const own = e.id === this.myId && this.fpNow, hm = e.groups[CP.armR].userData.hammer;
+        if (sh && p) sh.visible = !p.busy && !p.hm && !own; // always in hand, except when both mittens are full (your own is the one at the camera)
+        if (hm && p) hm.visible = !!p.hm && !own; // the hammer while nailing or repairing
         if (p) e.crew.setMood(MOOD_FORCED ?? p.mood ?? 0); // the face they pull
         const ch = e.groups[CP.armR].userData.charm;
         if (ch && p) { ch.visible = p.ch >= 0 && !(e.id === this.myId && this.fpNow); if (p.ch >= 0) ch.userData.setCharm(RITES[p.ch].id); }
@@ -272,6 +319,7 @@ export class View {
         const u = e.groups[0].userData;
         for (const w of u.wheels) w.rotation.z = st.truck[0];
         u.gate.userData.open = 0; // the rear doors stay shut: the load comes out through the hatch, never in view
+        u.side.userData.open = st.truck[1] ? 1 : 0; // the side door at the hatch opens while the hearse waits there
       }
     }
   }
@@ -310,6 +358,7 @@ export class View {
         const own = e === me && fp && !this.debugCam;
         e.crew.mesh.visible = !own;
         e.crew.update(false);
+        if (e.tag) updateToeTag(e.tag, e.groups[CP.legR], e.groups[CP.body], this.camera);
         // the chapel's charm stack stands upright in the mitten whatever the arm does, discs facing where the digger faces
         // (the arm's frame turns with every pose, the body's does not)
         const ch = e.kind === 'digger' && e.groups[CP.armR].userData.charm;
@@ -327,6 +376,8 @@ export class View {
       if (e.kind === 'truck') {
         const gate = e.groups[0].userData.gate;
         gate.rotation.z += ((gate.userData.open ? -1.45 : 0) - gate.rotation.z) * a * 0.4;
+        const side = e.groups[0].userData.side; // slides back along the coach, clear of the hatch
+        side.position.x += ((side.userData.open ? 1.1 : 0) - side.position.x) * a * 0.4;
       }
     }
     this.graves.update(this.time);
@@ -396,7 +447,7 @@ export class View {
     const moved = Math.hypot(this.camTarget.x - this.lastEye.x, this.camTarget.z - this.lastEye.z) / Math.max(dt, 1e-3);
     this.lastEye.copy(this.camTarget);
     this.fpNow = fp && !this.debugCam;
-    this.viewmodel.update(dt, { show: this.fpNow && !!meState && !meState.busy, speed: Math.min(moved, 8), dig: !!meState?.dig, swing: !!meState?.sw });
+    this.viewmodel.update(dt, { show: this.fpNow && !!meState && !meState.busy, speed: Math.min(moved, 8), dig: !!meState?.dig, swing: !!meState?.sw, hammer: !!meState?.hm });
     this.viewmodel.updateCharm(dt, { fp: this.fpNow && !!meState, ch: meState ? meState.ch ?? -1 : -1, chant: !!meState?.chant });
     if (this.debugCam) this._sunFocus.set(...this.debugCam.t); else this._sunFocus.copy(this.camTarget);
     this.sun.update(this.renderer, this.scene, this._sunFocus, this.post.quality === 'high' ? 1 : 2, [this.world.morgue.roof], this.time);
@@ -433,7 +484,54 @@ export class View {
       el.style.display = v.z < 1 ? '' : 'none';
       el.style.transform = `translate(-50%, -50%) translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px)`;
     }
-    for (const el of [...this.labels.querySelectorAll('.nametag')]) if (!seen.has(+el.dataset.id)) el.remove();
+    // a special shows the name tag it was buried with (or ??? without one)
+    for (const id of this.state.risen || []) {
+      const e = this.ents.get(id);
+      if (!e || !e.crew) continue;
+      const key = 'r' + id;
+      seen.add(key);
+      const el = this.label(key, 'nametag special');
+      el.textContent = e.tagText || '???';
+      this.place(el, e.groups[CP.head].position.clone().add(new THREE.Vector3(0, e.crew.rig.hatTop + 0.35, 0)));
+    }
+    // bars: a gate's HP (always at night, by day only when it is damaged; a repair shows its progress), and one bar
+    // over a grave being dug or filled together, or with a tenant digging out
+    const st = this.state, night = st.phase && st.phase[0];
+    (st.gates || []).forEach(([hp, , , work], i) => {
+      if (!(night || hp < this.world.gates.maxHp || work > 0)) return;
+      const key = 'g' + i;
+      seen.add(key);
+      const el = this.bar(key, hp <= 33 ? 'low' : hp <= 66 ? 'mid' : '', `Gate ${hp}`, hp / this.world.gates.maxHp, work);
+      this.place(el, new THREE.Vector3(...this.world.gates.barPos(i)));
+    });
+    (st.plots || []).forEach((pl, i) => {
+      const k = pl[10] ?? -1;
+      if (k < 0) return;
+      const key = 'p' + i, rising = pl[9] === 2;
+      seen.add(key);
+      const el = this.bar(key, rising ? 'rising' : 'work', rising ? 'Digging out!' : pl[1] > 0 ? 'Filling' : 'Digging', Math.min(1, k), 0);
+      this.place(el, new THREE.Vector3(PLOTS[i].x, 1.9, PLOTS[i].z));
+    });
+    for (const el of [...this.labels.querySelectorAll('[data-id]')]) if (!seen.has(isNaN(+el.dataset.id) ? el.dataset.id : +el.dataset.id)) el.remove();
+  }
+  label(key, cls) {
+    let el = this.labels.querySelector(`[data-id="${key}"]`);
+    if (!el) { el = document.createElement('div'); el.className = cls; el.dataset.id = key; this.labels.appendChild(el); }
+    return el;
+  }
+  bar(key, cls, text, k, work) {
+    const el = this.label(key, 'wbar');
+    if (!el.firstChild) el.innerHTML = '<b></b><i><s></s><u></u></i>';
+    el.className = `wbar ${cls}`;
+    el.firstChild.textContent = text;
+    el.querySelector('s').style.width = `${Math.round(k * 100)}%`;
+    el.querySelector('u').style.width = `${Math.round(work * 100)}%`;
+    return el;
+  }
+  place(el, w) {
+    const v = w.project(this.camera);
+    el.style.display = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2 ? '' : 'none';
+    el.style.transform = `translate(-50%, -50%) translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px)`;
   }
 
   puff(pos, kind) {

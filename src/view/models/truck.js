@@ -159,15 +159,30 @@ export function buildTruck() {
     pivots.push(new THREE.Vector3(3.05, 1.67, z * 0.95));
   }
 
+  // the side door toward the morgue (-z), in front of the loading hatch: it slides back along the coach (rig 7) while
+  // the hearse waits at the hatch, opening a dark doorway right behind the hatch (a door swung out stood edge-on in the
+  // hatch like a post). The view slides it through side.position.x.
+  const side = new THREE.Object3D();
+  g.add(side);
+  {
+    const x0 = 0.72, w = 1.16, door = plain('#5a3a64', 0.35, 1.1);
+    k.add(BOX, plain('#0d0812', 0.2, 0.3), { pos: [x0 + w / 2, 1.62, -0.972], scale: [w - 0.08, 1.24, 0.012], outline: false }); // the doorway behind it
+    k.add(BOX, door, { pos: [x0 + w / 2, 1.62, -0.995], scale: [w, 1.32, 0.05], rig: 7 });
+    k.add(BOX, dark, { pos: [x0 + w / 2, 1.95, -1.025], scale: [w * 0.62, 0.42, 0.02], rig: 7, outline: false }); // a dark little window
+    k.add(BOX, bone, { pos: [x0 + w * 0.48, 1.6, -1.03], scale: [w * 0.8, 0.07, 0.02], rig: 7, outline: false }); // a bone-white band
+    k.add(ROD6, pewter, { pos: [x0 + w - 0.12, 1.45, -1.05], rot: [0, 0, Math.PI / 2], scale: [0.03, 0.12, 0.03], rig: 7 }); // the handle
+    pivots.push(new THREE.Vector3(x0, 1.62, -0.995));
+  }
+
   const paint = propPaint({ rig: true });
   paint.uniforms.uPivot.value = pivots;
   const hullMat = rigHullMat(paint, 0.03);
   const { geo, hull } = k.bake();
   const mesh = new THREE.Mesh(geo, paint), ink = new THREE.Mesh(hull, hullMat);
-  const pose = () => { paint.uniforms.uSpin.value = wheels[0].rotation.z; paint.uniforms.uGate.value = gate.rotation.z; paint.uniformsNeedUpdate = true; hullMat.uniformsNeedUpdate = true; };
+  const pose = () => { paint.uniforms.uSpin.value = wheels[0].rotation.z; paint.uniforms.uGate.value = gate.rotation.z; paint.uniforms.uSide.value = side.position.x; paint.uniformsNeedUpdate = true; hullMat.uniformsNeedUpdate = true; };
   mesh.onBeforeRender = pose;
   ink.onBeforeRender = pose;
   g.add(mesh, ink);
-  g.userData = { wheels, gate };
+  g.userData = { wheels, gate, side };
   return [g];
 }
