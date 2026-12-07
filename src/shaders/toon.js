@@ -26,7 +26,8 @@ export const DAY = { value: 0 };
 const NSPOT = 24;
 export const SUN = { uSunMap: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunOn: { value: 0 }, uSunTexel: { value: 1 / 2048 }, uSunTime: { value: 0 }, uLightDbg: { value: 0 },
   uMoonDir: { value: MOON_DIR }, uSunAz: { value: SUN_AZ }, uSunLift: { value: 1 },
-  uSpots: { value: Array.from({ length: NSPOT }, () => new THREE.Vector4()) }, uSpotGain: { value: 0 } };
+  uSpots: { value: Array.from({ length: NSPOT }, () => new THREE.Vector4()) }, uSpotGain: { value: 0 },
+  uSpotShape: { value: new THREE.Vector2(1, 0.5) }, uNightK: { value: [1, 1, 1, 1, 1] } };
 // Patches of sunlight by day: spots = [{ x, z, r, k }] (ground footprint center, radius in m, relative strength),
 // gain = how far they open the clouds (0 = none, the game's default; 1 = full sun in a patch's middle; past 1 brighter).
 export function setSunSpots(spots, gain) {
@@ -34,6 +35,13 @@ export function setSunSpots(spots, gain) {
   SUN.uSpotGain.value = gain;
 }
 export const setSunSpotGain = (gain) => { SUN.uSpotGain.value = gain; };
+// size: a multiplier of every patch's radius; soft: 0 a crisp rim .. 1 a patch that is all falloff
+export const setSunSpotShape = (size, soft) => { SUN.uSpotShape.value.set(size, soft); };
+// Night light multipliers (1 = as authored, the game's values; they fade out toward dusk): the moon (key and spill),
+// the sky (dome, bounce, kick, the hall's ambient), the lanterns, the lit windows and the door, the color the eye
+// loses by moonlight (nightEye).
+export const NIGHT_K = ['moon', 'sky', 'lanterns', 'windows', 'colorLoss'];
+export function setNightK(name, v) { SUN.uNightK.value[NIGHT_K.indexOf(name)] = v; }
 // The sun and the moon cross the sky through their half of the day (decided 2026-12-04, after the first playtest):
 // t = 0 rising, 0.5 at the middle, 1 setting. At the middle they stand exactly where the lighting guide puts them
 // (MOON_DIR / SUN_AZ as authored); before and after they are lower and swung to the side. The sun waits at its
@@ -193,20 +201,26 @@ float cloudCookie(vec3 w) {
 // or a headstone standing in a patch is lit the way a shaft of sun would light it.
 const int NSPOT = ${NSPOT};
 uniform vec4 uSpots[NSPOT]; uniform float uSpotGain;
+uniform vec2 uSpotShape; // x: radius multiplier, y: softness (0 a crisp rim .. 1 all falloff)
 float sunSpots(vec3 w) {
   if (uSpotGain <= 0.0) return 0.0;
   vec3 sun = sunDir();
   vec2 q = w.xz - min(max(w.y, 0.0), 4.0) * sun.xz / max(sun.y, 0.18);
-  float s = 0.0;
+  float s = 0.0, soft = clamp(uSpotShape.y, 0.0, 1.0);
+  float r0 = mix(0.92, 0.0, soft), r1 = 1.0 + 0.35 * soft; // where the falloff starts and ends, in radii
   for (int i = 0; i < NSPOT; i++) {
     vec4 sp = uSpots[i];
     if (sp.z <= 0.0) continue;
-    float wob = (lgNoise(q * (2.5 / sp.z) + float(i) * 7.3) - 0.5) * 0.35; // a painted, uneven rim
-    float r = length(q - sp.xy) / sp.z + wob;
-    s += sp.w * (1.0 - smoothstep(0.55, 1.0, r));
+    float rad = sp.z * uSpotShape.x;
+    float wob = (lgNoise(q * (2.5 / rad) + float(i) * 7.3) - 0.5) * 0.35; // a painted, uneven rim
+    float r = length(q - sp.xy) / rad + wob;
+    s += sp.w * (1.0 - smoothstep(r0, r1, r));
   }
   return s * uSpotGain * smoothstep(0.55, 0.9, dayK());
 }
+// Night light multipliers (setNightK; the lights.html bench): full at night, gone by dusk, so the day never changes.
+uniform float uNightK[5];
+float nightK(int i) { return mix(1.0, uNightK[i], 1.0 - smoothstep(0.2, 0.55, dayK())); }
 // Sky and bounce light do not reach the foot of the morgue's walls: a soft dark seam where wall meets ground.
 float contactAO(vec3 w) {
   vec2 q = abs(w.xz - vec2(${((MORGUE.x0 + MORGUE.x1) / 2).toFixed(2)}, ${((MORGUE.z0 + MORGUE.z1) / 2).toFixed(2)})) - vec2(${((MORGUE.x1 - MORGUE.x0) / 2).toFixed(2)}, ${((MORGUE.z1 - MORGUE.z0) / 2).toFixed(2)});
@@ -363,7 +377,8 @@ vec3 rigNatural(vec3 N, vec3 w, float lit, float mid, out float sh) {
   vec3 key = rigKey() * (lit * sh * ck)
            + ${g3(RIG.spill)} * ((mid * (1.0 - lit) * (0.35 + 0.65 * sh) + lit * 3.0 * sh * (1.0 - sh)) * ck);
   key *= mix(1.0, 0.4 + 0.6 * max(dot(N, kd), 0.0), artDay());
-  key *= 1.0 + 0.5 * max(spot - 1.0, 0.0);
+  key *= (1.0 + 0.5 * max(spot - 1.0, 0.0)) * nightK(0);
+  fill *= nightK(1);
   // under the roof: the hall's own soft light, and the sun where it comes in through the door, the hatch and the panes
   if (rf > 0.0) {
     vec3 room = ${g3(RIG.indoor)};
@@ -378,7 +393,7 @@ vec3 rigNatural(vec3 N, vec3 w, float lit, float mid, out float sh) {
 vec3 rigPractical(vec3 N, vec3 w) {
   if (uLightDbg > 0.5 && uLightDbg < 2.5) return vec3(0.0);
   float rf = inHall(w, N);
-  vec3 p = (lanternLight(w, N) + windowLight(w, N)) * (1.0 - rf) * mix(1.0, 0.55, artDay());
+  vec3 p = (lanternLight(w, N) * nightK(2) + windowLight(w, N) * nightK(3)) * (1.0 - rf) * mix(1.0, 0.55, artDay());
   if (rf > 0.0) p += indoorLight(w, N) * rf;
   return p;
 }
@@ -387,7 +402,7 @@ vec3 rigPractical(vec3 N, vec3 w) {
 vec3 nightEye(vec3 base) {
   if (uLightDbg > 0.5) return vec3(0.55);
   float n = 1.0 - smoothstep(0.1, 0.55, dayK());
-  return mix(base, dot(base, vec3(0.12, 0.6, 0.28)) * vec3(0.84, 0.97, 1.14), 0.5 * n);
+  return mix(base, dot(base, vec3(0.12, 0.6, 0.28)) * vec3(0.84, 0.97, 1.14), clamp(0.5 * n * uNightK[4], 0.0, 1.0));
 }
 // What a lamp shows of a surface that wears night colors (the ground): its own warm, light self, not the blue the
 // moon makes of it. Without this a lantern's pool on dark blue grass is nearly invisible.

@@ -21,11 +21,17 @@
       button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: bold; }
       label { font-size: 13px; color: var(--muted); }
+      .ctl { flex-basis: 100%; display: grid; grid-template-columns: auto auto 1fr auto auto; gap: 4px 6px; align-items: center; }
+      .ctl[hidden] { display: none; }
+      .ctl label { padding-right: 4px; }
+      .ctl button { padding: 2px 9px; }
       input[type="range"] { width: 140px; accent-color: var(--accent); }
       output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
       #hint { flex-basis: 100%; font-size: 12px; color: var(--muted); }
       #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 18px; color: var(--muted); z-index: 3; pointer-events: none; }
-      @media (max-width: 600px) { input[type="range"] { width: 100px; } button { padding: 5px 9px; font-size: 13px; } }
+      #panel { max-width: min(460px, calc(100vw - 24px)); }
+      .ctl input[type="range"] { width: 100%; min-width: 90px; }
+      @media (max-width: 600px) { button { padding: 5px 9px; font-size: 13px; } }
     </style>
   </head>
   <body>
@@ -36,15 +42,11 @@
         <button id="day" aria-pressed="true">Day</button>
         <button id="night" aria-pressed="false">Night</button>
       </div>
-      <div class="grp" role="group" aria-label="Sun patches">
-        <label for="gain">Sun patches</label>
-        <button id="less" aria-label="Weaker patches">−</button>
-        <input id="gain" type="range" min="0" max="2" step="0.05" value="0.5" />
-        <button id="more" aria-label="Stronger patches">+</button>
-        <output id="gainOut" for="gain">0.50</output>
-      </div>
       <button id="reset">Reset view</button>
-      <div id="hint">Drag to look around, wheel or pinch to zoom. Patches show by day only.</div>
+      <button id="defaults">Defaults</button>
+      <div id="dayCtl" class="ctl" role="group" aria-label="Sun patches"></div>
+      <div id="nightCtl" class="ctl" role="group" aria-label="Night light" hidden></div>
+      <div id="hint">Drag to look around, wheel or pinch to zoom. Night values are multipliers: 1 is the game's light.</div>
     </div>
     <script type="module" src="/src/lights.js"></script>
   </body>

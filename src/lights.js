@@ -2,7 +2,7 @@
 // simulation, menu or network. Day / Night, and patches of sunlight scattered over the level and the hills, with
 // their strength on a slider (setSunSpots in shaders/toon.js; the game itself keeps them off).
 import { View } from './view/view.js';
-import { setSkyArc, setSunSpots, setSunSpotGain } from './shaders/toon.js';
+import { setSkyArc, setSunSpots, setSunSpotGain, setSunSpotShape, setNightK } from './shaders/toon.js';
 
 // Patches of sun breaking through the clouds: footprints on the ground { x, z, r: radius in m, k: relative strength }.
 // In the yard (the fence runs at +-28 m) a few meters across, on the hills beyond tens of meters.
@@ -38,30 +38,62 @@ const SPOTS = [
 const view = new View(document.body);
 const $ = (id) => document.getElementById(id);
 
+// ---- the controls: one row each (label, -, slider, +, value), day ones by day, night ones by night ----
+let day = true, fogBase = 0, fogK = 1; // day or night on screen; the night fog's density as the view sets it, and the bench's multiplier
+const applyFog = () => { view.scene.fog.density = fogBase * (day ? 1 : fogK); };
+const spot = { size: 1.6, soft: 0.7 };
+const CONTROLS = {
+  dayCtl: [
+    { id: 'gain', label: 'Sun patches', min: 0, max: 2, def: 0.8, set: (v) => setSunSpotGain(v) },
+    { id: 'size', label: 'Patch size', min: 0.5, max: 3, def: spot.size, set: (v) => { spot.size = v; setSunSpotShape(spot.size, spot.soft); } },
+    { id: 'soft', label: 'Soft edges', min: 0, max: 1, def: spot.soft, set: (v) => { spot.soft = v; setSunSpotShape(spot.size, spot.soft); } },
+  ],
+  nightCtl: [
+    { id: 'moon', label: 'Moonlight', min: 0, max: 3, def: 1, set: (v) => setNightK('moon', v) },
+    { id: 'sky', label: 'Sky fill', min: 0, max: 3, def: 1, set: (v) => setNightK('sky', v) },
+    { id: 'lanterns', label: 'Lanterns', min: 0, max: 3, def: 1, set: (v) => setNightK('lanterns', v) },
+    { id: 'windows', label: 'Windows, door', min: 0, max: 3, def: 1, set: (v) => setNightK('windows', v) },
+    { id: 'colorLoss', label: 'Color loss', min: 0, max: 2, def: 1, set: (v) => setNightK('colorLoss', v) },
+    { id: 'fog', label: 'Fog', min: 0, max: 3, def: 1, set: (v) => { fogK = v; applyFog(); } },
+  ],
+};
+const rows = {};
+for (const [box, list] of Object.entries(CONTROLS)) for (const c of list) {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const input = el('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: 0.05, value: c.def });
+  const out = el('output', { htmlFor: c.id });
+  const put = (v) => {
+    v = Math.min(c.max, Math.max(c.min, Math.round(v * 20) / 20));
+    input.value = String(v);
+    out.textContent = v.toFixed(2);
+    c.set(v);
+  };
+  input.oninput = () => put(+input.value);
+  $(box).append(el('label', { htmlFor: c.id, textContent: c.label }),
+    el('button', { textContent: '−', ariaLabel: `Less: ${c.label}`, onclick: () => put(+input.value - 0.1) }), input,
+    el('button', { textContent: '+', ariaLabel: `More: ${c.label}`, onclick: () => put(+input.value + 0.1) }), out);
+  rows[c.id] = put;
+  put(c.def);
+}
+const set = (id, v) => rows[id](v);
+$('defaults').onclick = () => { for (const list of Object.values(CONTROLS)) for (const c of list) rows[c.id](c.def); };
+
 // ---- time of day ----
-let day = true;
 function setTime(isDay) {
   day = isDay;
   view.setDay(isDay ? 1 : 0);
   setSkyArc(0.5, !isDay); // the sun (or the moon) where the lighting guide puts it, mid-way across the sky
+  fogBase = view.scene.fog.density;
+  applyFog();
   $('day').setAttribute('aria-pressed', String(isDay));
   $('night').setAttribute('aria-pressed', String(!isDay));
+  $('dayCtl').hidden = !isDay;
+  $('nightCtl').hidden = isDay;
 }
 $('day').onclick = () => setTime(true);
 $('night').onclick = () => setTime(false);
-
-// ---- patch strength ----
-const gain = $('gain');
-function setGain(v) {
-  v = Math.min(2, Math.max(0, Math.round(v * 20) / 20));
-  gain.value = String(v);
-  $('gainOut').textContent = v.toFixed(2);
-  setSunSpotGain(v);
-}
-gain.oninput = () => setGain(+gain.value);
-$('less').onclick = () => setGain(+gain.value - 0.1);
-$('more').onclick = () => setGain(+gain.value + 0.1);
-setSunSpots(SPOTS, +gain.value);
+setSunSpots(SPOTS, 0.8);
+set('gain', 0.8);
 setTime(true);
 
 // ---- camera: orbit round the yard, zoom from close to the far hills ----
@@ -105,4 +137,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__lights = { view, cam, setGain, setTime, SPOTS }; // for scripted shots
+window.__lights = { view, cam, set, setGain: (v) => set('gain', v), setTime, SPOTS }; // for scripted shots
