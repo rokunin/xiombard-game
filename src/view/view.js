@@ -20,6 +20,7 @@ import { sfx } from '../audio.js';
 import { isTouchDevice } from '../touch.js';
 import { Post } from './post.js';
 import { Sun } from './sun.js';
+import { applyLightSet } from './lightset.js';
 import { DAY, SUN, day3, dayColor, LIGHTING_C, GLOOM } from '../shaders/toon.js';
 
 // Fog and sky horizon share this color (sRGB): a dark saturated violet, so distance reads as depth, not milk.
@@ -102,6 +103,8 @@ export class View {
     // horizon, so the horizon line disappears in both paths. See post.js for the full note.
     const fogColor = new THREE.Color(FOG_COLOR);
     this.scene.fog = new THREE.FogExp2(fogColor, FOG_DENSITY);
+    this.nightFog = 1; // a multiplier of the night's fog (the bench-tuned light, view/lightset.js), gone by dusk
+    applyLightSet(this);
     // near 0.06: with the eye 5 cm ahead of the head's middle and the head 27 cm round, the near plane's corners stay
     // clear of a wall the digger stands against (tests/collisions.mjs: see-through)
     this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.06, 1200);
@@ -220,7 +223,7 @@ export class View {
     DAY.value = k;
     const fog = this.scene.fog;
     dayColor(FOG_DAY, k, fog.color);
-    fog.density = day3(...FOG_DENSITY_DAY, k);
+    fog.density = day3(...FOG_DENSITY_DAY, k) * day3(this.nightFog, 1, 1, k);
     const hz = fog.color.getRGB(_rgb, THREE.SRGBColorSpace);
     this.sky.material.uniforms.uHorizon.value.set(hz.r, hz.g, hz.b);
     this.world.setDay(k);

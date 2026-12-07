@@ -19,7 +19,10 @@ export const LANTERN_Y = 2.35; // height of the lantern flame above the ground
 // How gloomy the yard is (decided 2026-12-07 after a playtest: "make the surroundings gloomier"). 1 = the gloomy look:
 // an overcast mauve day, a weaker sun, grey haze and a darker, cooler grade; 0 = the look of the lighting guide as it
 // was. ?gloom=0..1 overrides it, to compare.
-export const GLOOM = (() => { const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gloom'); return q === null ? 1 : Math.max(0, Math.min(1, +q || 0)); })();
+// On this fork (rokunin, 2026-12-07) the default is 0: the owner keeps the lighting guide's look with the light tuned
+// on the lights.html bench (view/lightset.js); ?gloom=1 shows the team's gloom.
+const GLOOM_DEFAULT = 0;
+export const GLOOM = (() => { const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gloom'); return q === null ? GLOOM_DEFAULT : Math.max(0, Math.min(1, +q || 0)); })();
 export const INK = '#120d1a'; // outline color
 export const DAY = { value: 0 };
 // The sun's shadow map (view/sun.js fills it every frame by day): every material that uses lightingGLSL shares
@@ -36,14 +39,14 @@ export const SUN = { uSunMap: { value: null }, uSunMat: { value: new THREE.Matri
   uMoonSpotShape: { value: new THREE.Vector2(1, 0.7) } };
 const fillSpots = (arr, spots) => arr.forEach((v, i) => { const s = spots[i]; if (s) v.set(s.x, s.z, s.r, s.k ?? 1); else v.set(0, 0, 0, 0); });
 // Patches of moonlight by night, in places of their own: the same { x, z, r, k } as the sun's, gain = how much they
-// open the clouds and brighten the moon (0 = none, the game's default; 1 = twice the moon in a full patch).
+// open the clouds and brighten the moon (0 = none; 1 = twice the moon in a full patch).
 export function setMoonSpots(spots, gain) { fillSpots(SUN.uMoonSpots.value, spots); SUN.uMoonSpotGain.value = gain; }
 export const setMoonSpotGain = (gain) => { SUN.uMoonSpotGain.value = gain; };
-// paint: how far a surface in a moon patch shows its pale moonlit paint (0 = none, the game's default; 1 = fully)
+// paint: how far a surface in a moon patch shows its pale moonlit paint (0 = none; 1 = fully)
 export const setMoonPaint = (paint) => { SUN.uMoonPaint.value = paint; };
 export const setMoonSpotShape = (size, soft) => { SUN.uMoonSpotShape.value.set(size, soft); };
 // Patches of sunlight by day: spots = [{ x, z, r, k }] (ground footprint center, radius in m, relative strength),
-// gain = how far they open the clouds (0 = none, the game's default; 1 = full sun in a patch's middle; past 1 brighter).
+// gain = how far they open the clouds (0 = none; 1 = full sun in a patch's middle; past 1 brighter).
 export function setSunSpots(spots, gain) {
   fillSpots(SUN.uSpots.value, spots);
   SUN.uSpotGain.value = gain;
@@ -212,7 +215,7 @@ float cloudCookie(vec3 w) {
   return natural * mix(1.0, sunsetCookie, artDay());
 }
 // Sunlight patches: soft pools where more sun breaks through the clouds (the lights.html test scene places them with
-// setSunSpots; the game leaves uSpotGain at 0, so nothing changes there). Each is a footprint on the ground; a point
+// setSunSpots; the game's set is view/lightset.js). Each is a footprint on the ground; a point
 // higher up is traced back along the sun to it (up to 4 m, so far hills are not slid off their patches), and a wall
 // or a headstone standing in a patch is lit the way a shaft of sun would light it.
 const int NSPOT = ${NSPOT};
@@ -222,9 +225,11 @@ uniform vec2 uSpotShape; // x: radius multiplier, y: softness (0 a crisp rim .. 
 float spotAt(vec2 q, vec4 sp, vec2 shape, float seed) {
   if (sp.z <= 0.0) return 0.0;
   float soft = clamp(shape.y, 0.0, 1.0), rad = sp.z * shape.x;
+  float d = length(q - sp.xy);
+  if (d > rad * 1.6) return 0.0; // past the farthest a rim can reach (1.35 radii + its wobble): no noise to pay for
   float r0 = mix(0.92, 0.0, soft), r1 = 1.0 + 0.35 * soft; // where the falloff starts and ends, in radii
   float wob = (lgNoise(q * (2.5 / rad) + seed * 7.3) - 0.5) * 0.35; // a painted, uneven rim
-  return sp.w * (1.0 - smoothstep(r0, r1, length(q - sp.xy) / rad + wob));
+  return sp.w * (1.0 - smoothstep(r0, r1, d / rad + wob));
 }
 // a point above the ground traced back along the light to its footprint (up to 4 m)
 vec2 spotGround(vec3 w, vec3 l) { return w.xz - min(max(w.y, 0.0), 4.0) * l.xz / max(l.y, 0.18); }
@@ -253,7 +258,7 @@ vec3 moonBase(vec3 base) {
   float m = max(base.r, max(base.g, base.b));
   return mix(base, m * vec3(1.25, 1.5, 2.1) + vec3(0.012, 0.016, 0.03), 0.8);
 }
-// Night light multipliers (setNightK; the lights.html bench): full at night, gone by dusk, so the day never changes.
+// Night light multipliers (setNightK; the game's set is view/lightset.js): full at night, gone by dusk, so the day never changes.
 uniform float uNightK[5];
 float nightK(int i) { return mix(1.0, uNightK[i], 1.0 - smoothstep(0.2, 0.55, dayK())); }
 // Sky and bounce light do not reach the foot of the morgue's walls: a soft dark seam where wall meets ground.

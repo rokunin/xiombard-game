@@ -126,7 +126,8 @@ shows one part alone on grey. The key casts real shadows day and night: `view/su
 material must call `shareLight(m)`). The ground, plants, backdrop, sky, ink hulls and anything transparent do not
 cast; characters cast through their own skinned depth material (`userData.depthMat`) and are lit by the same rig
 (`uRig` in `chars/material.js`). **Gloom** (decided 2026-12-07, after a playtest): one knob, `GLOOM` in `toon.js` (1 = on,
-`?gloom=0` shows the old look): an overcast mauve day sky, a weaker sun, a greyer and thicker haze, and a darker, cooler,
+`?gloom=0` shows the old look; **on the owner's fork it is off by default**, `GLOOM_DEFAULT = 0`, and `?gloom=1` shows
+it: the fork keeps the guide's look with the bench-tuned light below): an overcast mauve day sky, a weaker sun, a greyer and thicker haze, and a darker, cooler,
 less saturated grade with more vignette (`uGloom` in `post.js`). At night a dimmer moon and sky, a darker grade (`uDark`)
 and a thick dark fog over the yard; the backdrop drowns in it but for the chapel on its hill and its lights (the fog caps
 in `backdrop.js`), and the sky, the stars and the moon stand over it. The sun and the moon cross the sky through their half of the day (`setSkyArc` in
@@ -245,12 +246,14 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 - `npm install`, `npm run dev` (port 5173), `npm run build` must pass before pushing.
 - `npm run build:single` packs the game into one self-contained html file (`dist-single/`): it runs from disk in any browser, so it can be sent to anyone.
 - `lights.html` (`src/lights.js`) is a light test bench published next to the game: the yard and its backdrop from
-  afar, no simulation, Day / Night; by day patches of sun breaking through the clouds (strength, size, soft edges),
-  by night patches of moonlight in places of their own (brightness, moonlit paint, size, soft edges: the night grass is
+  afar, no simulation, Day / Night; by day patches of sun breaking through the clouds (strength, size, soft edges), by
+  night patches of moonlight in places of their own (brightness, moonlit paint, size, soft edges: the night grass is
   painted near black, so a brighter moon alone barely shows and a patch also turns the paint pale, `moonBase`) and
-  multipliers of the moon, the sky fill, the lanterns, the windows, the color loss and the fog (`setSunSpots`,
-  `setMoonSpots`, `setMoonPaint`, `setNightK` in `toon.js`; the game keeps patches at 0 and multipliers at 1). It is a second Vite
-  page, so `build:single` builds with `--mode single` (the game alone).
+  multipliers of the moon, the sky fill, the lanterns, the windows, the color loss and the fog. **The game uses the
+  tuned light** (decided 2026-12-07 by the owner): the patch places and the values are `view/lightset.js` (`SPOTS`,
+  `MOON_SPOTS`, `LIGHT_SET`), applied by `View` when it is built; `?lightset=0` turns them off. The bench opens with
+  them, Defaults brings them back, Copy puts the sliders on the clipboard to paste into `LIGHT_SET`. It is a second
+  Vite page, so `build:single` builds with `--mode single` (the game alone).
 - Every build carries a label at the bottom edge of the screen: `build <number of commits> · <commit> · <time>` (`build-info.js`). Commit first, then build, so the number names the commit; a `+` after the number means uncommitted changes went in. The build also writes `build.json` next to `index.html`; a running game checks it every 90 s and when its tab comes back, and if a newer build is out the label turns into a red "tap to update" button that reloads past the browser cache (`checkBuild` in `main.js`).
 - Debug handle on the host: `window.__xiom = { sim, view, look, bots }` — scripted tests drive `sim.step()` / `bots.update()` directly.
 - Branch from `main`, open a PR, one review, merge. Push to `main` auto-deploys via `.github/workflows/deploy.yml`.
