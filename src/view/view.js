@@ -32,6 +32,8 @@ const FOG_DAY = [FOG_COLOR, '#8a4e66', LIGHTING_C ? '#bf8795' : '#cbe4ea'], FOG_
 const SHADOW_DAY = ['#07040d', '#1a0c22', '#2a1f3c'];
 
 const _q = new THREE.Quaternion(), _rgb = { r: 0, g: 0, b: 0 };
+// the first-person eye sits this far ahead of the middle of the head (more and it comes too close to walls)
+export const EYE_FWD = 0.05;
 
 export class View {
   constructor(container) {
@@ -55,7 +57,9 @@ export class View {
     // horizon, so the horizon line disappears in both paths. See post.js for the full note.
     const fogColor = new THREE.Color(FOG_COLOR);
     this.scene.fog = new THREE.FogExp2(fogColor, FOG_DENSITY);
-    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1200);
+    // near 0.06: with the eye 5 cm ahead of the head's middle and the head 27 cm round, the near plane's corners stay
+    // clear of a wall the digger stands against (tests/collisions.mjs: see-through)
+    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.06, 1200);
     this.camera.position.set(8, 6, 18);
     this.camera.lookAt(0, 0, 3);
     this.sky = createSky(fogColor);
@@ -341,7 +345,7 @@ export class View {
       // what is left is a gentle bob.
       const head = me.groups[CP.head].position, la = me.groups[CP.legL].position, lb = me.groups[CP.legR].position;
       const fx = Math.sin(look.yaw), fz = Math.cos(look.yaw);
-      this.eye.set((la.x + lb.x) / 2 + fx * 0.14, head.y + 0.06, (la.z + lb.z) / 2 + fz * 0.14);
+      this.eye.set((la.x + lb.x) / 2 + fx * EYE_FWD, head.y + 0.06, (la.z + lb.z) / 2 + fz * EYE_FWD);
       if (this.eyeFresh) { this.camTarget.copy(this.eye); this.eyeFresh = false; }
       const kh = 1 - Math.exp(-dt * 22), kv = 1 - Math.exp(-dt * 7);
       this.camTarget.x += (this.eye.x - this.camTarget.x) * kh;

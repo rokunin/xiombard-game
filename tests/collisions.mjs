@@ -13,14 +13,16 @@
 // Incidents (each counted once per run):
 //   through   the body's middle crossed a wall box's center plane while alongside it (not through an opening)
 //   deep      a player sphere sank more than 8 cm into a static box (the ground of a dug plot excepted)
-//   wedged    pressed from two opposing sides at once (horizontal contact normals more than 120 degrees apart) for
-//             a quarter of a second or longer
+//   stuck     after the run, walking back the way it came for 0.6 s moved the digger less than 30 cm
+//   pinched   (information, not a failure) touching from two opposing sides at once for a quarter of a second or
+//             longer: blocked by a gap narrower than a digger, say
 //   flung     the physics added speed: horizontal speed rose by more than 1.2 m/s in one step beyond what steering
 //             adds, or went above 7 m/s (running is 6.2)
 //   popped    shoved upward without a jump: upward speed above 2 m/s
 //   sank      the feet below the ground's top (y < -0.06) outside a dug plot
 //   lost      the sim put the player back at the spawn (fell out of the world)
 //   inside    a knocked-down digger got up inside the morgue though they fell outside it, or the other way round
+//   bad-end   the scenario's own check at the end failed (e.g. not standing on top of a grave filled under you)
 //   see-through  the first-person eye came closer to a wall (or another solid thing) than the camera's near plane
 //             reaches: the picture cuts into it and shows what is behind
 import * as CANNON from 'cannon-es';
@@ -31,6 +33,7 @@ const args = process.argv.slice(2), VERBOSE = args.includes('-v'), GAPS_ONLY = a
 const STEP = 1 / 60;
 const SPHERES = [[0.32, 0.32], [0.3, 1.0], [0.27, 1.65]]; // radius, height above the feet (as in Sim.addPlayer)
 const WIDTH = 0.64; // the digger's widest sphere
+const EYE_FWD = 0.05, NEAR_REACH = 0.09; // as view.js has them (EYE_FWD, near 0.06 and its corners)
 
 // ---- the static world as the physics has it ----
 const fenceBoxes = FENCE_SECTIONS.flatMap((f) => f.pieces.map(([p0, p1]) => {
@@ -108,7 +111,9 @@ function runScenario(sc) {
       continue;
     }
     const b = p.body, q = b.position, v = b.velocity, t = +(i * STEP).toFixed(2);
-    const cons = sim.world.contacts.filter((c) => c.bi === b || c.bj === b).map((c) => (c.bi === b ? c.ni.clone().negate() : c.ni.clone()));
+    // contacts: the physics engine's, plus the character controller's (capsule.js), which stops short of what it meets
+    const cons = sim.world.contacts.filter((c) => c.bi === b || c.bj === b).map((c) => (c.bi === b ? c.ni.clone().negate() : c.ni.clone()))
+      .concat((p.ccHits || []).map((hh) => hh.n));
     const add = (kind, extra = {}) => { if (!VERBOSE && once.has(kind)) return; once.add(kind); inc.push({ kind, t, at: [q.x, q.y, q.z], normals: cons, ...extra }); };
     if (Math.hypot(q.x - before.x, q.z - before.z) > 3 && !sc.knock) { add('lost'); break; }
     for (const [r, hy] of SPHERES) for (const bx of BOXES) {
@@ -131,7 +136,7 @@ function runScenario(sc) {
     let opposed = false;
     for (let a = 0; a < hor.length; a++) for (let c = a + 1; c < hor.length; c++) if (hor[a][0] * hor[c][0] + hor[a][1] * hor[c][1] < -0.5) opposed = true;
     wedgeT = opposed ? wedgeT + STEP : 0;
-    if (wedgeT >= 0.25) add('wedged', { normals: cons });
+    if (wedgeT >= 0.25) add('pinched', { normals: cons });
     // flung: speed the physics added (steering adds at most 14h of the gap to the running speed per step)
     const hs = Math.hypot(v.x, v.z), hs0 = Math.hypot(prev.x, prev.z), sp = sc.run ? 6.2 : 3.6;
     const steerGain = Math.max(0, sp - hs0) * Math.min(1, STEP * (wasGrounded ? 14 : 3));
@@ -140,13 +145,27 @@ function runScenario(sc) {
     else if (hs - hs0 - steerGain > 1.2) add('flung', { gain: +(hs - hs0 - steerGain).toFixed(2) });
     if (v.y > 2 && v.y - prev.y > 0.5 && Math.abs(sim.time - p.jumpT) > 0.02) add('popped', { vy: +v.y.toFixed(2) });
     if (q.y < -0.06 && !inPlot(q.x, q.z)) add('sank', { y: +q.y.toFixed(3) });
-    // the first-person eye (view.js: over the feet, 14 cm forward, at the head's height + 6 cm) closer to a solid face
-    // than the corners of the camera's near plane (0.1 m away, ~0.15 m to its corners): the view cuts into the wall
-    // and shows what is behind it
-    const eye = [q.x + Math.sin(p.yaw) * 0.14, q.y + 1.71, q.z + Math.cos(p.yaw) * 0.14];
-    for (const bx of BOXES) if (!bx.ground && depthIn(bx, eye[0], eye[1], eye[2], 0.15) > 0) { add('see-through', { what: what(bx), box: bx.c.map((c) => +c.toFixed(2)) }); break; }
+    // the first-person eye (view.js: over the feet, EYE_FWD forward, at the head's height + 6 cm) closer to a solid
+    // face than the corners of the camera's near plane (near 0.06 m: ~0.09 m to its corners at 74 degrees and 16:9):
+    // the view cuts into the wall and shows what is behind it
+    const eye = [q.x + Math.sin(p.yaw) * EYE_FWD, q.y + 1.71, q.z + Math.cos(p.yaw) * EYE_FWD];
+    for (const bx of BOXES) if (!bx.ground && depthIn(bx, eye[0], eye[1], eye[2], NEAR_REACH) > 0) { add('see-through', { what: what(bx), box: bx.c.map((c) => +c.toFixed(2)) }); break; }
     prev = v.clone();
   }
+  // can they get out? walk back the way they came for 0.6 s: less than 30 cm and they are stuck
+  if (!p.rag && !sc.knock && !sc.still) {
+    Object.assign(p.input, { mz: 0, run: false, jump: false });
+    for (let i = 0; i < 90; i++) { // land first (in the air there is little control); a jump may have just begun
+      sim.step(STEP);
+      if (i > 3 && p.grounded && Math.abs(p.body.velocity.y) < 0.5) break;
+    }
+    const q0 = p.body.position.clone();
+    p.input.mz = -1;
+    for (let i = 0; i < 36; i++) sim.step(STEP);
+    const q1 = p.body.position;
+    if (Math.hypot(q1.x - q0.x, q1.z - q0.z) < 0.3) inc.push({ kind: 'stuck', t: sc.secs, at: [q1.x, q1.y, q1.z], normals: (p.ccHits || []).map((hh) => hh.n) });
+  }
+  if (sc.end) { const msg = sc.end(sim, ps); if (msg) inc.push({ kind: 'bad-end', t: sc.secs, at: [p.body.position.x, p.body.position.y, p.body.position.z], normals: [], msg }); }
   if (sc.knock) { // where did they get up?
     if (p.rag) sim.getUp(p);
     const q = p.body.position;
@@ -190,7 +209,15 @@ const walking = [
   ...sweep('headstone', [DECOR.stones[3].x, DECOR.stones[3].z], 0.2, range(1, 3, 0.25)),
   ...sweep('fence', [0, -FENCE], Math.PI, range(1, 3, 0.25)),
   { name: 'dug-grave', from: [PLOTS[1].x, PLOTS[1].z - 4], yaw: 0, secs: 3, setup: (sim) => sim.setDepth(sim.plots[1], 1.6) },
-  ...sweep('other-digger', [-6, 0], 0, range(1, 3, 0.5), { players: 2, setup: (sim, ps) => { ps[1].body.position.set(-6, 0.05, 0.4); } }),
+  { // standing in an open grave when it is filled: the floor jumps up 1.6 m around you; you should end up on top
+    name: 'grave-filled-under', from: [PLOTS[1].x, PLOTS[1].z], fromY: -1.55, yaw: 0, secs: 1.5, still: true,
+    setup: (sim) => sim.setDepth(sim.plots[1], 1.6),
+    each: (sim, ps, i) => { if (i === 20) sim.setDepth(sim.plots[1], 0); },
+    end: (sim, ps) => { const q = ps[0].body.position; return q.y < -0.05 ? `ended at y=${q.y.toFixed(2)}` : null; },
+  },
+  // diggers meet each other through the physics engine (they can bump and shove), so a jump onto a friend's head bounces
+  // off it a little: allowed
+  ...sweep('other-digger', [-6, 0], 0, range(1, 3, 0.5), { players: 2, allow: ['popped'], setup: (sim, ps) => { ps[1].body.position.set(-6, 0.05, 0.4); } }),
   // the hearse parked at the hatch; arriving while you stand in its lane
   ...sweep('hearse-parked', [1, ROAD_Z - TRUCK.half[2]], Math.PI, range(1, 4, 0.5), {
     setup: (sim) => { const t = sim.truck; t.body.position.x = t.cage.position.x = 1; t.state = 'wait'; t.t = sim.time; },
@@ -200,7 +227,8 @@ const walking = [
     setup: (sim) => { const t = sim.truck; t.body.position.x = t.cage.position.x = 16; t.state = 'arrive'; },
   })),
   // every narrow gap the static analysis finds: run (and jump) into its middle from both sides
-  ...GAPS.flatMap((g, k) => {
+  ...GAPS.map((g, k) => ({ ...g, k })).filter((g) => g.gap >= 0.2).flatMap((g) => { // narrower ones cannot be entered at all
+    const k = g.k;
     const n = g.axis === 'x' ? [0, 1] : [1, 0]; // approach across the gap's length, i.e. along the gap
     return [1, -1].flatMap((s) => [1.2, 2.2].map((d) => ({
       name: `gap${k}(${g.gap}m ${g.a.split(' ')[0]}/${g.b.split(' ')[0]})${s > 0 ? '+' : '-'}@${d}`, group: `gap${k} ${g.gap}m ${g.a.split(' ')[0]}-${g.b.split(' ')[0]} at ${g.at}`,
@@ -225,7 +253,8 @@ const scenarios = [
 ].filter((s) => !only || s.name.includes(only) || s.group.includes(only));
 
 // ---- run and report ----
-const KINDS = ['through', 'deep', 'wedged', 'flung', 'popped', 'sank', 'lost', 'inside', 'see-through'];
+const KINDS = ['through', 'deep', 'stuck', 'flung', 'popped', 'sank', 'lost', 'inside', 'see-through', 'bad-end'];
+const INFO = ['pinched']; // shown, not failures
 const groups = new Map();
 for (const sc of scenarios) {
   const r = runScenario(sc);
@@ -233,12 +262,12 @@ for (const sc of scenarios) {
   g.runs++;
   g.maxDeep = Math.max(g.maxDeep, r.maxDeep);
   g.maxSpeed = Math.max(g.maxSpeed, r.maxSpeed);
-  const kinds = new Set(r.inc.map((i) => i.kind));
-  for (const k of kinds) g[k]++;
+  const all = new Set(r.inc.map((i) => i.kind)), kinds = new Set([...all].filter((k) => KINDS.includes(k) && !(sc.allow || []).includes(k)));
+  for (const k of all) g[k] = (g[k] || 0) + 1;
   if (kinds.size) { g.failed++; if (!g.worst || kinds.size > g.worst.kinds) g.worst = { name: sc.name, inc: r.inc, kinds: kinds.size }; }
   groups.set(sc.group, g);
 }
-const rows = [...groups].map(([name, g]) => ({ name, runs: g.runs, failed: g.failed, ...Object.fromEntries(KINDS.map((k) => [k, g[k] || ''])), 'deep cm': +(g.maxDeep * 100).toFixed(1), 'top m/s': +g.maxSpeed.toFixed(1) }));
+const rows = [...groups].map(([name, g]) => ({ name, runs: g.runs, failed: g.failed, ...Object.fromEntries([...KINDS, ...INFO].map((k) => [k, g[k] || ''])), 'deep cm': +(g.maxDeep * 100).toFixed(1), 'top m/s': +g.maxSpeed.toFixed(1) }));
 console.table(rows.filter((r) => r.failed || !VERBOSE));
 if (VERBOSE) for (const [, g] of groups) {
   if (!g.worst) continue;

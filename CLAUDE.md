@@ -117,6 +117,19 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 ## Physics gotchas (learned the hard way)
 - cannon-es constraint `maxForce` clamps **impulse per step**, not newtons. Multiply a force in newtons by `STEP`.
 - **Carrying (decided).** Whatever a digger picks up jumps into the mittens in a quarter second and rides there: no rubber band, no dragging. `driveHeld` in `game.js` steers the held part by velocity toward `holdTarget` every step. A body lies across the arms and stays put at a walk; running, spinning and jumping make it slip. A coffin is a two-digger job: alone it is carried across the chest at half speed, the carrier staggers and the grip runs out (stand still to get it back); two diggers take an end each and walk in file (`TRAIN` keeps them a coffin apart), steady and at normal speed. Bots rest when their arms give out and take the other end of a coffin a human carries alone (`help` job in `bots.js`).
+- **A digger on its feet moves like a game's character controller (decided 2026-12-07).** `sim/capsule.js`, called
+  from `moveDiggers` right before `world.step`: the body's three spheres are swept along the step's move against every
+  static and kinematic box a digger collides with (ground, morgue, fence, headstones, plot floors, the hearse), stop a
+  1 cm skin short of the first hit and slide along it (up to 4 times); the body then gets exactly the velocity that
+  carries it there in `world.step` (gravity included), so it never overlaps anything solid and the engine has nothing
+  to push back. Floors hold you up, ceilings only stop the rise (no sideways shove from a lintel), everything else is a
+  wall that never lifts you (no ramps off edges); resting in a crease counts as standing; a standing digger that is
+  blocked tries the move again raised by up to 25 cm (`STEP_UP`: low edges, the rim of a pocket). An overlap (a
+  teleport, a grave filled under you) and a step-up's climb move the body directly, never by giving it speed. Movers (coffins, bodies, other
+  diggers, zombies) still meet a digger through the engine. Before this a running digger sank 10 cm into walls, the
+  first-person eye saw through them, gaps narrower than a digger trapped it and low edges launched it.
+  `tests/collisions.mjs` (`node tests/collisions.mjs`, ~1,600 runs) checks all of it, plus the first-person eye against
+  the near plane (`EYE_FWD` in `view.js`, near 0.06 m); run it after touching movement, colliders or the camera.
 - Carried things (and a held coffin's passenger) are masked out of the carrier's collision bit so they cannot wedge against the player; a carried body ignores the truck too, so it never snags on the bed walls.
   Each player owns one collision bit (`PLAYER_BITS`).
 - The coffin's inner width must stay wider than the widest belly `corpses.js` can generate (0.74 m today), or bodies cannot lie in it.

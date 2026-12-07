@@ -9,6 +9,7 @@ import {
   MORGUE, OUTFITS, outfitLabel, RITES, riteLabel, CANDLES, MAX_CANDLES, candleLabel, NOTE, ODDITIES, ODD_CHANCE, WINDOW_LABEL, NAIL_COST, insideMorgue, atStation, FENCE_SECTIONS, FENCE_HP, fenceSectionAt, TRAPS, TRAP_DUR,
 } from '../shared/layout.js';
 import { rng, corpseName } from '../shared/rng.js';
+import { solidBoxes, moveSpheres } from './capsule.js';
 
 // Host-authoritative simulation. Only the host runs this; clients render its snapshots.
 const G_GROUND = 1, G_PLAYER = 2, G_PROP = 4, G_TRUCK = 8, G_ZOMBIE = 0x400;
@@ -495,6 +496,7 @@ export class Sim {
     body.addShape(new CANNON.Sphere(0.32), new CANNON.Vec3(0, 0.32, 0));
     body.addShape(new CANNON.Sphere(0.3), new CANNON.Vec3(0, 1.0, 0));
     body.addShape(new CANNON.Sphere(0.27), new CANNON.Vec3(0, 1.65, 0));
+    body.linearDamping = 0; // the controller (moveDiggers) sets the exact velocity that carries it where it goes
     const n = this.ents.filter((e) => e.kind === 'digger').length;
     body.position.set(SPAWN.x + (n - 1.5) * 1.2, 0.05, SPAWN.z);
     this.world.addBody(body);
@@ -1815,6 +1817,7 @@ export class Sim {
     this.checkThrown();
     this.updateWindows();
     for (const e of this.ents) if (e.kind === 'item' && e.croc) this.updateCroc(e, h);
+    this.moveDiggers(h);
     this.world.step(h);
     this.afterStep(h);
   }
@@ -1843,7 +1846,7 @@ export class Sim {
     this._ray.reset();
     this.world.raycastClosest(new CANNON.Vec3(b.position.x, b.position.y + 0.3, b.position.z),
       new CANNON.Vec3(b.position.x, b.position.y - 0.12, b.position.z), { collisionFilterMask: G_GROUND | G_PROP | G_TRUCK, skipBackfaces: true }, this._ray);
-    p.grounded = this._ray.hasHit;
+    p.grounded = this._ray.hasHit || !!p.ccGround; // on something, or resting in a crease (see capsule.js)
 
     const f = this.fwd(p), r = new CANNON.Vec3(-f.z, 0, f.x);
     let mx = inp.mx, mz = inp.mz;
@@ -1901,6 +1904,25 @@ export class Sim {
 
     if (p.digging) this.doWork(p, h); // dig, fill, close a lid, nail it, repair
     else { p.tool = null; p.work = 0; }
+  }
+
+  // Diggers on their feet move like a game's character controller, not like loose physics (capsule.js): their spheres
+  // are swept along the step's move against every solid box and slide along what they meet, and the body gets exactly
+  // the velocity that carries it there in world.step. Nothing solid is ever overlapped, so the engine never pushes back.
+  moveDiggers(h) {
+    const diggers = this.ents.filter((e) => e.kind === 'digger' && !e.rag);
+    if (!diggers.length) return;
+    const boxes = solidBoxes(this.world, PLAYER_BITS), g = this.world.gravity;
+    for (const p of diggers) {
+      const b = p.body;
+      const vel = new CANNON.Vec3(b.velocity.x + g.x * h, b.velocity.y + g.y * h, b.velocity.z + g.z * h);
+      const r = moveSpheres(b, boxes, vel.scale(h), vel, p.grounded);
+      b.position.vadd(r.push, b.position); // out of whatever it overlapped (a teleport, a grave filled under it): a move, not a speed
+      // world.step adds gravity and then moves the body by its velocity: give it exactly what lands it on the spot
+      b.velocity.set(r.moved.x / h - g.x * h, r.moved.y / h - g.y * h, r.moved.z / h - g.z * h);
+      p.ccGround = r.ground;
+      p.ccHits = r.hits;
+    }
   }
 
   updateHand(p, h) {
