@@ -83,7 +83,8 @@ A body let go over a free station table is laid out straight on it (`tableAssist
 state), wherever you are. **A blessing can be redone:** with a blessed body on the bier, hold F to take the charms again.
 **The loop (decided 2026-11-26, the "Coffin Crew" spec, iteration 1):** the day presses with time, the night matters, and
 the run can be lost. Every number is in `src/shared/tuning.js` (`TUNING`): change it there, not where it is used.
-- **Bodies:** the hearse comes once a day with day + players - 1 bodies (bots do not count, `crewSize`); only what the
+- **Bodies:** the hearse comes once a day with day + players - 1 bodies, never fewer than 6 (`TUNING.minBodies`, decided
+  2026-12-08; bots do not count, `crewSize`); only what the
   coach (6) cannot hold comes on a second trip. Each one is a spin of the slot machine. What is still aboard at
   nightfall the driver dumps on the verge by the morgue, as bodies with their notes (`dumpCargo`), and it gets up with
   the rest: leaving them aboard dodges nothing. The task list shows "Buried X of Y" (Y counted live: `dayTotal`; every

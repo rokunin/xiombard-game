@@ -19,7 +19,8 @@ export const TUNING = {
   dayLen: (day) => Math.min(480, 150 + 90 * (day - 1)), // 2:30, 4:00, 5:30, 7:00, then 8:00
   nightLen: (day) => 80 + 0 * (day - 1),                // 1:20; raise the 0 to 10..15 if nights prove too short
   sunsetWarn: 60,         // seconds before sunset: red sky, faster music, blinking timer, warnings
-  bodies: (day, players) => day + players - 1,          // the hearse's load for the day (plus defeated specials lying about)
+  minBodies: 6,           // the hearse never brings fewer than this in a day (decided 2026-12-08: a full coach)
+  bodies: (day, players) => Math.max(TUNING.minBodies, day + players - 1), // the day's load (plus defeated specials lying about)
 
   // --- normal zombies (from the old headstones inside the fence) ---
   // iteration 2 (after the first playtest): many more normals from the first night, one hit each
