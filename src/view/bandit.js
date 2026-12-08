@@ -8,12 +8,13 @@ import { PAL } from './palette.js';
 import { MORGUE, SLOT } from '../shared/layout.js';
 import { TUNING } from '../shared/tuning.js';
 
-// The slot machine at intake (decided 2026-12-08, the "coffin slot machine" concept): a coffin of dark planks and
-// black iron standing on end against the north wall where the loading hatch was, the hearse feeding it from behind.
-// Three reels behind a window ringed with bulbs, a brass coin plate, a lever with a skull knob on its right side, and
-// a chute at its foot that drops the delivery onto the intake table. The cabinet, its iron and its back on the road
-// side go into the yard's static batch; the reels, the lever, the bulbs and the chute's flap move and are meshes of
-// their own. The reels' pictures (SLOT) are drawn into one canvas at runtime.
+// The slot machine at intake (decided 2026-12-08, the "coffin slot machine" concept): a coffin cabinet of dark planks
+// and black iron on the north wall, the hearse feeding it from behind. Three reels behind a window ringed with bulbs, a
+// brass coin plate and a lever with a skull knob on its right side. Two cabinets (MORGUE.bandit.kind): 'frame', the
+// default, built round the open loading hatch, which is its payout mouth; 'solid' (?bandit=solid, the first build),
+// a narrow coffin on end that closes the hatch and drops the delivery out of a chute at its foot. The cabinet and its
+// iron go into the yard's static batch; the reels, the lever, the bulbs and the shutter or the chute's flap move and
+// are meshes of their own. The reels' pictures (SLOT) are drawn into one canvas at runtime.
 
 const STOPS = [0.55, 0.75, 0.95]; // when each reel stops, as a share of TUNING.slotSpin (audio.js 'reels' matches)
 const N = SLOT.length, CELL = 128, TAU = Math.PI * 2;
@@ -135,92 +136,187 @@ function reelGeo(r, w, seg = 40) {
   return g;
 }
 
-// w: the yard batch's adder (world space). Returns { set(slotState), update(dt, time), setDay(k) }.
-export function buildBandit(scene, w) {
-  const Mg = MORGUE, B = Mg.bandit, x0 = B.x;
-  const zW = Mg.z1 - Mg.t, zF = zW - B.d; // the wall's face in the hall, the machine's front
-  const half = (y) => (y < B.sy ? B.foot + ((B.shoulder - B.foot) * y) / B.sy : B.shoulder + ((B.head - B.shoulder) * (y - B.sy)) / (B.top - B.sy));
-  const outline = () => {
-    const s = new THREE.Shape();
-    s.moveTo(-B.foot, 0); s.lineTo(B.foot, 0); s.lineTo(B.shoulder, B.sy); s.lineTo(B.head, B.top); s.lineTo(-B.head, B.top); s.lineTo(-B.shoulder, B.sy); s.closePath();
-    return s;
-  };
-  // the reels' window: a hole through the cabinet
-  const WY = 1.62, WHW = 0.45, WHH = 0.22;
-  const front = outline(), hole = new THREE.Path();
-  hole.moveTo(-WHW, WY - WHH); hole.lineTo(-WHW, WY + WHH); hole.lineTo(WHW, WY + WHH); hole.lineTo(WHW, WY - WHH); hole.closePath();
-  front.holes.push(hole);
-  const plum = spec('#33203a', { pat: P.planks, p1: 0.2, rim: 0.8 });
-  // the cabinet, its front toward the hall (turned half round: the extrusion's cap at +z becomes the front)
-  w(new THREE.ExtrudeGeometry(front, { depth: B.d, bevelEnabled: false, curveSegments: 1 }), plum, M([x0, 0, zW], [0, Math.PI, 0]), 0.014);
-  // its back on the road side, where the hearse docks
-  w(new THREE.ExtrudeGeometry(outline(), { depth: B.back, bevelEnabled: false, curveSegments: 1 }), plum, M([x0, 0, zW + 2 * Mg.t], [0, 0, 0]), 0.014);
-  // black iron: straps along the rim of the front and the back, bands across, corner plates
-  const iron = MAT.iron, pts = [[-B.foot, 0], [B.foot, 0], [B.shoulder, B.sy], [B.head, B.top], [-B.head, B.top], [-B.shoulder, B.sy]];
-  for (const [z, sgn] of [[zF - 0.012, -1], [zW + 2 * Mg.t + B.back + 0.012, 1]]) {
-    for (let i = 0; i < 6; i++) {
-      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % 6], len = Math.hypot(bx - ax, by - ay);
-      const nx = -(by - ay) / len, ny = (bx - ax) / len; // inward (the outline runs counter-clockwise)
-      w(G.box, iron, M([x0 + (ax + bx) / 2 + nx * 0.03, (ay + by) / 2 + ny * 0.03, z], [0, 0, Math.atan2(by - ay, bx - ax)], [len + 0.06, 0.08, 0.03]), 0.01);
-    }
-    for (const y of [0.32, 2.05]) w(G.box, iron, M([x0, y, z], [0, 0, 0], [half(y) * 2 - 0.02, 0.07, 0.03]), 0.01);
-    if (sgn > 0) w(G.box, iron, M([x0, 1.15, z], [0, 0, 0], [half(1.15) * 2 - 0.02, 0.07, 0.03]), 0.01);
+
+// a coffin's hexagon (MORGUE.bandit): half widths at the foot, the shoulder (at sy) and the head (at the top)
+const coffinShape = (B) => {
+  const s = new THREE.Shape();
+  s.moveTo(-B.foot, 0); s.lineTo(B.foot, 0); s.lineTo(B.shoulder, B.sy); s.lineTo(B.head, B.top); s.lineTo(-B.head, B.top); s.lineTo(-B.shoulder, B.sy); s.closePath();
+  return s;
+};
+const rectHole = (x0, y0, x1, y1) => { const h = new THREE.Path(); h.moveTo(x0, y0); h.lineTo(x0, y1); h.lineTo(x1, y1); h.lineTo(x1, y0); h.closePath(); return h; };
+const halfAt = (B) => (y) => (y < B.sy ? B.foot + ((B.shoulder - B.foot) * y) / B.sy : B.shoulder + ((B.head - B.shoulder) * (y - B.sy)) / (B.top - B.sy));
+
+// iron straps along the rim of a coffin outline at depth z (inset a little), and bands across it at the heights ys
+function rimIron(w, B, z, ys, wide = 0.08) {
+  const iron = MAT.iron, half = halfAt(B), x0 = B.x;
+  const pts = [[-B.foot, 0], [B.foot, 0], [B.shoulder, B.sy], [B.head, B.top], [-B.head, B.top], [-B.shoulder, B.sy]];
+  for (let i = 0; i < 6; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % 6], len = Math.hypot(bx - ax, by - ay);
+    const nx = -(by - ay) / len, ny = (bx - ax) / len; // inward (the outline runs counter-clockwise)
+    w(G.box, iron, M([x0 + (ax + bx) / 2 + nx * (wide / 2 - 0.01), (ay + by) / 2 + ny * (wide / 2 - 0.01), z], [0, 0, Math.atan2(by - ay, bx - ax)], [len + wide - 0.02, wide, 0.03]), 0.01);
   }
-  // the iron straps round the sides at the shoulder
-  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (B.shoulder + 0.012), B.sy, zW - B.d / 2], [0, 0, 0], [0.03, 0.09, B.d + 0.02]), 0.01);
-  // the window's frame, the dark inside behind the reels, and iron dividers between the reels
-  const fz = zF - 0.03;
+  for (const y of ys) w(G.box, iron, M([x0, y, z], [0, 0, 0], [half(y) * 2 - 0.02, 0.07, 0.03]), 0.01);
+}
+
+// the reels' window: its iron frame, the dark behind the reels and the dividers between them
+function reelWindow(w, x0, WY, WHW, WHH, zF, zBack) {
+  const iron = MAT.iron, fz = zF - 0.03;
   w(G.box, iron, M([x0, WY + WHH + 0.04, fz], [0, 0, 0], [WHW * 2 + 0.16, 0.08, 0.06]), 0.01);
   w(G.box, iron, M([x0, WY - WHH - 0.04, fz], [0, 0, 0], [WHW * 2 + 0.16, 0.08, 0.06]), 0.01);
   for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (WHW + 0.04), WY, fz], [0, 0, 0], [0.08, WHH * 2, 0.06]), 0.01);
-  w(G.box, MAT.ink, M([x0, WY, zW - 0.02], [0, 0, 0], [WHW * 2, WHH * 2, 0.02]), 0);
-  const RW = 0.27, RR = 0.21, RX = [0.3, 0, -0.3], RZ = zF + RR + 0.04;
-  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * 0.15, WY, zF + 0.12], [0, 0, 0], [0.03, WHH * 2, 0.2]), 0);
+  w(G.box, MAT.ink, M([x0, WY, zBack], [0, 0, 0], [WHW * 2, WHH * 2, 0.008]), 0);
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * 0.15, WY, (zF + zBack) / 2], [0, 0, 0], [0.03, WHH * 2, zBack - zF]), 0);
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (WHW + 0.2), WY, zF - 0.03], [0, 0, 0], [0.05, 0.05, 0.06]), 0); // the lamp brackets
+}
+
+const PLUM = () => spec('#33203a', { pat: P.planks, p1: 0.2, rim: 0.8 });
+const BRASS = () => spec('#9a8048', { rim: 1.3 });
+const TIN = () => spec('#7a7488', { rim: 1.2 });
+
+// ?bandit=solid: a narrow coffin on end that closes the hatch, its back outside on the road side, a chute at its foot
+// whose flap swings out as the delivery drops onto the intake table.
+function solidCabinet(scene, w, mats) {
+  const Mg = MORGUE, B = Mg.bandit, x0 = B.x, half = halfAt(B);
+  const zW = Mg.z1 - Mg.t, zF = zW - B.d; // the wall's face in the hall, the machine's front
+  const WY = 1.62, WHW = 0.45, WHH = 0.22;
+  const front = coffinShape(B);
+  front.holes.push(rectHole(-WHW, WY - WHH, WHW, WY + WHH));
+  const plum = PLUM(), iron = MAT.iron;
+  // the cabinet, its front toward the hall (turned half round: the extrusion's cap at +z becomes the front)
+  w(new THREE.ExtrudeGeometry(front, { depth: B.d, bevelEnabled: false, curveSegments: 1 }), plum, M([x0, 0, zW], [0, Math.PI, 0]), 0.014);
+  // its back on the road side, where the hearse docks
+  w(new THREE.ExtrudeGeometry(coffinShape(B), { depth: B.back, bevelEnabled: false, curveSegments: 1 }), plum, M([x0, 0, zW + 2 * Mg.t], [0, 0, 0]), 0.014);
+  rimIron(w, B, zF - 0.012, [0.32, 2.05]);
+  rimIron(w, B, zW + 2 * Mg.t + B.back + 0.012, [0.32, 1.15, 2.05]);
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (B.shoulder + 0.012), B.sy, zW - B.d / 2], [0, 0, 0], [0.03, 0.09, B.d + 0.02]), 0.01);
+  const RR = 0.21;
+  reelWindow(w, x0, WY, WHW, WHH, zF, zF + 0.22);
   // the brass coin plate under the window (its slot painted in ink)
-  w(G.box, spec('#9a8048', { rim: 1.3 }), M([x0, 1.2, zF - 0.015], [0, 0, 0], [0.34, 0.12, 0.03]), 0.01);
+  w(G.box, BRASS(), M([x0, 1.2, zF - 0.015], [0, 0, 0], [0.34, 0.12, 0.03]), 0.01);
   w(G.box, MAT.ink, M([x0, 1.2, zF - 0.032], [0, 0, 0], [0.16, 0.025, 0.006]), 0);
   // the chute at the foot: an iron hood, its dark mouth, and a tin lip sloping onto the intake table
   const tb = Mg.table, mouthY = tb.top + 0.12;
   w(G.box, iron, M([x0, mouthY + 0.01, zF - 0.04], [0, 0, 0], [0.74, 0.26, 0.1]), 0.014);
   w(G.box, MAT.ink, M([x0, mouthY, zF - 0.092], [0, 0, 0], [0.58, 0.16, 0.01]), 0);
-  w(G.box, spec('#7a7488', { rim: 1.2 }), M([x0, tb.top + 0.04, zF - 0.1], [-0.35, 0, 0], [0.62, 0.02, 0.18]), 0.01);
-  // a little iron lamp bracket on each shoulder (the bulbs are their own mesh)
-  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (WHW + 0.17), WY, zF - 0.03], [0, 0, 0], [0.05, 0.05, 0.06]), 0);
+  w(G.box, TIN(), M([x0, tb.top + 0.04, zF - 0.1], [-0.35, 0, 0], [0.62, 0.02, 0.18]), 0.01);
+  // the chute's flap: an iron plate hinged at its top, swung out as the delivery drops through
+  const flap = new THREE.Group();
+  flap.position.set(x0, mouthY + 0.09, zF - 0.1);
+  flap.add(part(new THREE.BoxGeometry(0.6, 0.18, 0.02), mats.iron, { pos: [0, -0.09, 0], outline: 0.01 }));
+  flap.name = 'slot-flap';
+  scene.add(flap);
+  // the bulbs round the window and the two shoulder lamps: [x, y, z, radius]
+  const bulbs = [];
+  for (let i = 0; i < 7; i++) { const x = x0 - WHW - 0.02 + ((WHW + 0.02) * 2 * i) / 6; bulbs.push([x, WY + WHH + 0.1, zF - 0.065, 0.026], [x, WY - WHH - 0.1, zF - 0.065, 0.026]); }
+  for (const s of [-1, 1]) for (const y of [WY - 0.1, WY + 0.1]) bulbs.push([x0 + s * (WHW + 0.1), y, zF - 0.065, 0.026]);
+  for (const s of [-1, 1]) bulbs.push([x0 + s * (WHW + 0.2), WY + 0.06, zF - 0.07, 0.045]);
+  return {
+    WY, RR, RZ: zF + RR + 0.04, bulbs,
+    lever: [x0 - half(1.3) - 0.07, 1.3, zF + 0.16],
+    // the flap swings out as the delivery drops, then falls shut (e: seconds since the lever, T: the spin)
+    mouth(e, T) {
+      const f = e - T + 0.1;
+      flap.rotation.x = f > 0 && f < 0.9 ? -1.1 * Math.sin(Math.min(1, f / 0.15) * Math.PI / 2) * (1 - Math.max(0, f - 0.3) / 0.6) : 0;
+    },
+  };
+}
+
+// The default (the playtest of 2026-12-08): a wide, shallow coffin cabinet built round the open loading hatch, after
+// the concept sheet (a heavy iron hexagon, iron bars across, a ring of bulbs round the reels). The hatch is its payout
+// mouth (the hearse and its open side door are seen through it), the reels sit over it in a dark box, the lever on its
+// right with a brass coin plate beside it. A striped shutter rolled up on a tin roll under the hatch's top comes down
+// while the reels turn and goes up as the delivery lands.
+function frameCabinet(scene, w, mats) {
+  const Mg = MORGUE, B = Mg.bandit, x0 = B.x, half = halfAt(B);
+  const zW = Mg.z1 - Mg.t, zF = zW - B.d;
+  const [h0, h1] = Mg.hatch, hs = Mg.hatchSill, ht = Mg.hatchTop, hh = (h1 - h0) / 2, hc = (h0 + h1) / 2;
+  const WY = 2.42, WHW = 0.45, WHH = 0.16;
+  // the shape is turned half round (x mirrored), so the hatch's hole is mirrored about the cabinet's middle too
+  const front = coffinShape(B);
+  front.holes.push(rectHole(x0 - h1, hs, x0 - h0, ht));
+  front.holes.push(rectHole(-WHW, WY - WHH, WHW, WY + WHH));
+  const iron = MAT.iron;
+  w(new THREE.ExtrudeGeometry(front, { depth: B.d, bevelEnabled: false, curveSegments: 1 }), spec('#2a1830', { pat: P.planks, p1: 0.14, rim: 0.8 }), M([x0, 0, zW], [0, Math.PI, 0]), 0.014);
+  rimIron(w, B, zF - 0.012, [0.32, hs - 0.04, ht + 0.04], 0.13);
+  for (const s of [-1, 1]) w(G.box, iron, M([x0 + s * (B.shoulder + 0.012), B.sy, zW - B.d / 2], [0, 0, 0], [0.03, 0.09, B.d + 0.02]), 0.01);
+  // the hatch's iron frame
+  const fz = zF - 0.02;
+  for (const s of [-1, 1]) w(G.box, iron, M([hc + s * (hh + 0.035), (hs + ht) / 2, fz], [0, 0, 0], [0.07, ht - hs, 0.05]), 0.01);
+  // the reels sit over the hatch, their backs sunk into the wall
+  const RR = 0.2;
+  reelWindow(w, x0, WY, WHW, WHH, zF, zW - 0.004);
+  // the dark box round the reels, where the bulbs sit
+  const OW = WHW + 0.22, OH = WHH + 0.17, box = spec('#1c1222', { rim: 0.6 });
+  for (const s of [-1, 1]) {
+    w(G.box, box, M([x0, WY + s * (WHH + OH) / 2, zF - 0.008], [0, 0, 0], [OW * 2, OH - WHH, 0.016]), 0.01);
+    w(G.box, box, M([x0 + s * (WHW + OW) / 2, WY, zF - 0.008], [0, 0, 0], [OW - WHW, WHH * 2, 0.016]), 0);
+  }
+  // the brass coin plate on the right cheek (as you face it), by the lever, its slot painted in ink
+  const px = hc - hh - (half(1.3) - hh) / 2 - 0.01;
+  w(G.box, BRASS(), M([px, 1.3, zF - 0.015], [0, 0, 0], [0.13, 0.34, 0.03]), 0.01);
+  w(G.box, MAT.ink, M([px, 1.34, zF - 0.032], [0, 0, 0], [0.025, 0.15, 0.006]), 0);
+  // the shutter's roll under the hatch's top, and a tin lip from the sill onto the intake table
+  const tb = Mg.table, tableBack = tb.z + tb.hz;
+  w(G.cyl6, TIN(), M([hc, ht - 0.09, zF - 0.09], [0, 0, Math.PI / 2], [0.085, hh * 2 - 0.02, 0.085]), 0.012);
+  for (const s of [-1, 1]) w(G.cyl6, iron, M([hc + s * (hh - 0.01), ht - 0.09, zF - 0.09], [0, 0, Math.PI / 2], [0.1, 0.04, 0.1]), 0.01);
+  const lipD = zF - tableBack + 0.06, lipA = Math.atan2(hs - tb.top, zF - tableBack);
+  w(G.box, TIN(), M([hc, (hs + tb.top) / 2 + 0.012, (zF + tableBack) / 2], [-lipA, 0, 0], [hh * 2, 0.02, lipD]), 0.01);
+  // the shutter: striped canvas on slats, scaled down from the roll
+  const H = ht - 0.09 - hs - 0.02;
+  const shutter = new THREE.Group();
+  shutter.position.set(hc, ht - 0.09, zF - 0.07);
+  shutter.add(part(new THREE.BoxGeometry(hh * 2 - 0.06, 1, 0.012).translate(0, -0.5, 0), toon('#6a4a52', { mottle: 0.2 }), { outline: 0 }));
+  for (let i = 1; i <= 6; i++) shutter.add(part(new THREE.BoxGeometry(hh * 2 - 0.06, 0.035, 0.02).translate(0, -i / 6.2, -0.004), mats.iron, { outline: 0 }));
+  shutter.scale.y = 0.001;
+  shutter.visible = false;
+  shutter.name = 'slot-shutter';
+  scene.add(shutter);
+  // the bulbs: a ring round the window, seven over and under it, three down each side (in order round the ring, so the
+  // chase runs round it)
+  const bulbs = [], bx = (i) => x0 - WHW - 0.04 + ((WHW + 0.04) * 2 * i) / 6;
+  for (let i = 0; i < 7; i++) bulbs.push([bx(i), WY + WHH + 0.1, zF - 0.06, 0.03]);
+  for (const y of [WY + 0.11, WY, WY - 0.11]) bulbs.push([x0 + WHW + 0.13, y, zF - 0.06, 0.03]);
+  for (let i = 6; i >= 0; i--) bulbs.push([bx(i), WY - WHH - 0.1, zF - 0.06, 0.03]);
+  for (const y of [WY - 0.11, WY, WY + 0.11]) bulbs.push([x0 - WHW - 0.13, y, zF - 0.06, 0.03]);
+  const ease = (u) => u * u * (3 - 2 * u);
+  return {
+    WY, RR, RZ: zF + RR + 0.03, bulbs,
+    lever: [x0 - half(1.3) - 0.07, 1.3, zF + B.d / 2],
+    // the shutter comes down in 0.3 s as the lever is pulled and rolls up over the last 0.3 s of the spin
+    mouth(e, T) {
+      const k = e < 0 || e >= T ? 0 : e < 0.3 ? ease(e / 0.3) : e > T - 0.3 ? ease((T - e) / 0.3) : 1;
+      shutter.visible = k > 0.005;
+      shutter.scale.y = Math.max(0.001, k * H);
+    },
+  };
+}
+
+// w: the yard batch's adder (world space). Returns { set(slotState), update(dt, time), setDay(k) }.
+export function buildBandit(scene, w) {
+  const mats = { iron: toon(PAL.coal, { rim: 1.5 }), bone: toon(PAL.bone, { mottle: 0.2 }), ink: toon(PAL.ink) };
+  const cab = (MORGUE.bandit.kind === 'solid' ? solidCabinet : frameCabinet)(scene, w, mats);
+  const x0 = MORGUE.bandit.x, { WY, RR, RZ } = cab;
 
   // --- the moving parts ---
   const tex = drawSymbols();
   const reelMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: true });
-  const rg = reelGeo(RR, RW);
-  const reels = RX.map((dx) => { const m = new THREE.Mesh(rg, reelMat); m.position.set(x0 + dx, WY, RZ); m.name = 'slot-reel'; scene.add(m); return m; });
+  const rg = reelGeo(RR, 0.27);
+  const reels = [0.3, 0, -0.3].map((dx) => { const m = new THREE.Mesh(rg, reelMat); m.position.set(x0 + dx, WY, RZ); m.name = 'slot-reel'; scene.add(m); return m; });
   // the lever on the machine's right side (as you face it: -x), pivoting on a hub; pulled, its knob comes toward you
   const lever = new THREE.Group();
-  lever.position.set(x0 - half(1.3) - 0.07, 1.3, zF + 0.16);
+  lever.position.set(...cab.lever);
   lever.name = 'slot-lever';
-  const ironT = toon(PAL.coal, { rim: 1.5 }), boneT = toon(PAL.bone, { mottle: 0.2 }), inkT = toon(PAL.ink);
-  lever.add(part(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10).rotateZ(Math.PI / 2), ironT, { outline: 0.01 }));
-  lever.add(part(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 6), ironT, { pos: [-0.03, 0.31, 0], outline: 0.01 }));
+  lever.add(part(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10).rotateZ(Math.PI / 2), mats.iron, { outline: 0.01 }));
+  lever.add(part(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 6), mats.iron, { pos: [-0.03, 0.31, 0], outline: 0.01 }));
   const knob = new THREE.Group();
   knob.position.set(-0.03, 0.68, 0);
-  knob.add(part(new THREE.SphereGeometry(0.085, 10, 8), boneT, { scale: [1, 0.95, 1.05], outline: 0.01 }));
-  knob.add(part(new THREE.SphereGeometry(0.05, 8, 6), boneT, { pos: [0, -0.06, -0.02], scale: [1, 0.7, 1], outline: 0 })); // the jaw
-  for (const s of [-1, 1]) knob.add(part(new THREE.SphereGeometry(0.024, 6, 4), inkT, { pos: [s * 0.032, 0.005, -0.075], outline: 0 }));
+  knob.add(part(new THREE.SphereGeometry(0.085, 10, 8), mats.bone, { scale: [1, 0.95, 1.05], outline: 0.01 }));
+  knob.add(part(new THREE.SphereGeometry(0.05, 8, 6), mats.bone, { pos: [0, -0.06, -0.02], scale: [1, 0.7, 1], outline: 0 })); // the jaw
+  for (const s of [-1, 1]) knob.add(part(new THREE.SphereGeometry(0.024, 6, 4), mats.ink, { pos: [s * 0.032, 0.005, -0.075], outline: 0 }));
   lever.add(knob);
   scene.add(lever);
-  // the chute's flap: an iron plate hinged at its top, swung out as the delivery drops through
-  const flap = new THREE.Group();
-  flap.position.set(x0, mouthY + 0.09, zF - 0.1);
-  flap.add(part(new THREE.BoxGeometry(0.6, 0.18, 0.02), ironT, { pos: [0, -0.09, 0], outline: 0.01 }));
-  flap.name = 'slot-flap';
-  scene.add(flap);
-  // the bulbs round the window: one mesh, its colors written per frame (chasing while it spins, all flashing on a win)
-  const bulbPos = [];
-  for (let i = 0; i < 7; i++) { const x = -WHW - 0.02 + ((WHW + 0.02) * 2 * i) / 6; bulbPos.push([x, WY + WHH + 0.1], [x, WY - WHH - 0.1]); }
-  for (const s of [-1, 1]) for (const y of [WY - 0.1, WY + 0.1]) bulbPos.push([s * (WHW + 0.1), y]);
-  bulbPos.push([-(WHW + 0.17), WY + 0.06], [WHW + 0.17, WY + 0.06]); // the two shoulder lamps
-  const bulbGeos = bulbPos.map(([bx, by], i) => {
-    const big = i >= bulbPos.length - 2;
-    return new THREE.SphereGeometry(big ? 0.045 : 0.026, 6, 4).translate(x0 + bx, by, zF - (big ? 0.07 : 0.065));
-  });
+  // the bulbs: one mesh, its colors written per frame (chasing while it spins, all flashing on a win)
+  const bulbGeos = cab.bulbs.map(([bx, by, bz, r]) => new THREE.SphereGeometry(r, 6, 4).translate(bx, by, bz));
   const bulbGeo = mergeGeometries(bulbGeos);
   const bulbCol = new Float32Array(bulbGeo.attributes.position.count * 3);
   bulbGeo.setAttribute('color', new THREE.BufferAttribute(bulbCol, 3));
@@ -264,11 +360,9 @@ export function buildBandit(scene, w) {
       // the lever: yanked down in 0.15 s, back up in 0.5 s
       const pull = e < 0 ? 0 : e < 0.15 ? e / 0.15 : e < 0.65 ? 1 - (e - 0.15) / 0.5 : 0;
       lever.rotation.x = -1.0 * Math.sin((pull * Math.PI) / 2);
-      // the flap swings out as the delivery drops, then falls shut
-      const f = e - T + 0.1;
-      flap.rotation.x = f > 0 && f < 0.9 ? -1.1 * Math.sin(Math.min(1, f / 0.15) * Math.PI / 2) * (1 - Math.max(0, f - 0.3) / 0.6) : 0;
+      cab.mouth(e, T);
       // the bulbs
-      const nb = bulbPos.length, won = e >= T && e < T + 1.4;
+      const nb = cab.bulbs.length, won = e >= T && e < T + 1.4;
       for (let i = 0; i < nb; i++) {
         let k;
         if (spinning) k = (Math.floor(time * 14) + i) % 3 === 0 ? 1 : 0.15;

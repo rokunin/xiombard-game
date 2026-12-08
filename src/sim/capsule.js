@@ -134,8 +134,9 @@ function sweepCap(box, P, D, len, cap, R) {
 //   under the feet: stops the fall and the level part of the motion into it;
 //   over the head: stops the rise and the level part of the motion into it;
 //   the side (a level normal): takes away the motion into it;
-//   the flank of an end: an ordinary slide, but never lifting and never more than gain faster sideways.
-function stop(v, n, gain) {
+//   the flank of an end: an ordinary slide, but never lifting and never more than gain faster sideways than base (the
+//   level speed before the first slide of the step, so two edges met in one step cannot add a gain each).
+function stop(v, n, gain, base = Math.hypot(v.x, v.z)) {
   if (n.y >= FOOT_Y || n.y <= CEIL_Y) {
     if (n.y >= FOOT_Y && v.y < 0) v.y = 0;
     if (n.y <= CEIL_Y && v.y > 0) v.y = 0;
@@ -146,7 +147,7 @@ function stop(v, n, gain) {
     }
     return;
   }
-  const vy = v.y, h0 = Math.hypot(v.x, v.z), d = v.x * n.x + v.y * n.y + v.z * n.z;
+  const vy = v.y, h0 = Math.min(base, Math.hypot(v.x, v.z)), d = v.x * n.x + v.y * n.y + v.z * n.z;
   if (d < 0) { v.x -= n.x * d; v.y -= n.y * d; v.z -= n.z * d; }
   if (v.y > Math.max(vy, 0)) v.y = Math.max(vy, 0);
   const h1 = Math.hypot(v.x, v.z);
@@ -162,7 +163,8 @@ function slide(cap, near, P, D, vel, hits, h) {
   // motion that points back the way the digger came: that would bounce it. As in the classic engine controllers, a
   // level motion turned against the original one stops instead.
   const noBounce = (v, o) => { if (v.x * o.x + v.z * o.z < 0) { v.x = 0; v.z = 0; } };
-  let ground = false, support = false;
+  let ground = false, support = false, frac = 1; // frac: the share of the move still to go
+  const D0 = Math.hypot(D.x, D.z), V0 = vel ? Math.hypot(vel.x, vel.z) : 0;
   for (let it = 0; it < ITER; it++) {
     const len = Math.hypot(rem.x, rem.y, rem.z);
     if (len < 1e-6) break;
@@ -174,14 +176,15 @@ function slide(cap, near, P, D, vel, hits, h) {
     if (!hit) { P.vadd(rem, P); break; }
     P.x += rem.x * hit.t; P.y += rem.y * hit.t; P.z += rem.z * hit.t;
     rem.scale(1 - hit.t, rem);
+    frac *= 1 - hit.t;
     const n = hit.n;
     const kind = n.y >= FLOOR_Y ? 'floor' : n.y <= CEIL_Y ? 'ceiling' : n.y >= FOOT_Y ? 'edge' : 'wall';
     if (kind === 'floor') ground = true;
     if (n.y >= FOOT_Y) support = true;
     hits.push({ n: n.clone(), kind });
-    stop(rem, n, GAIN * h);
+    stop(rem, n, GAIN * h, D0 * frac);
     noBounce(rem, D);
-    if (vel) { stop(vel, n, GAIN); noBounce(vel, v0); }
+    if (vel) { stop(vel, n, GAIN, V0); noBounce(vel, v0); }
   }
   return { ground, support };
 }

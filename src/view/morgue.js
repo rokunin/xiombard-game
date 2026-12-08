@@ -41,9 +41,15 @@ export function buildMorgue(scene, batch) {
   w(G.box, MAT.board, M([dc, 2.25, Mg.z0], [0, 0, 0.03], [dw + 0.3, 0.16, 0.32]), 0.014);
   w(G.sph, MAT.skull2, M([dc, 2.45, Mg.z0 - 0.18], [0, Math.PI, 0], [0.13, 0.14, 0.07]), 0.012);
   w(G.box, MAT.stone, M([dc, 0.06, Mg.z0 - 0.45], [0, 0.03, 0], [dw, 0.12, 0.6]), 0.016);
-  // the slot machine where the loading hatch was (view/bandit.js): its cabinet goes into this batch
-  const hc = Mg.bandit.x;
+  // the slot machine at intake (view/bandit.js): its cabinet goes into this batch
+  const hc = Mg.bandit.x, solid = Mg.bandit.kind === 'solid';
   const bandit = buildBandit(scene, w);
+  if (!solid) { // the hatch it is built round: a frame and a little awning outside, the sill through the wall
+    const hw = Mg.hatch[1] - Mg.hatch[0], hm = (Mg.hatch[0] + Mg.hatch[1]) / 2;
+    for (const x of Mg.hatch) w(G.box, MAT.board, M([x, 1.45, Mg.z1 + 0.06], [0, 0, 0], [0.12, 1.2, 0.24]), 0.014);
+    w(G.box, MAT.boardLight, M([hm, Mg.hatchSill, Mg.z1], [0, 0, 0], [hw + 0.2, 0.08, 0.5]), 0.014);
+    w(G.box, MAT.shingle, M([hm, 2.2, Mg.z1 + 0.5], [0.45, 0, 0], [hw + 0.6, 0.06, 1.0]), 0.014);
+  }
   // warm windows
   const glass = spec(PAL.amber, { pat: P.window, p1: 0.33, p2: 0.33 });
   // a window on both faces of a wall: (x, z) on the wall's center line, (nx, nz) its outward normal
@@ -263,7 +269,8 @@ export function buildMorgue(scene, batch) {
   signAt(1, 2.1, M([hc, 2.58, Mg.z1 + 0.2], [0, 0, 0.04]));
   // inside: on the north wall over the stations (facing into the hall), the workshop's over its doorway
   const north = (x, tilt) => M([x, 2.45, Mg.z1 - 0.2], [0, Math.PI, tilt]);
-  signAt(2, 1.2, M([Mg.table.x, 2.6, Mg.z1 - 0.2], [0, Math.PI, 0.03])); // over the slot machine's head
+  const intakeX = solid ? Mg.table.x : hc - 2.75; // over the solid machine's head, or on the wall beside the wide one
+  signAt(2, 1.2, solid ? M([intakeX, 2.6, Mg.z1 - 0.2], [0, Math.PI, 0.03]) : north(intakeX, 0.03));
   signAt(3, 1.2, north(Mg.desk.x, -0.04));
   signAt(4, 1.2, north(Mg.dress.x + 1.25, 0.05));
   signAt(5, 1.3, M([Mg.x0 + 0.2, 2.65, sdc], [0, Math.PI / 2, -0.03]));
@@ -400,7 +407,7 @@ export function buildMorgue(scene, batch) {
   const plate = new THREE.PlaneGeometry(0.5, 0.5);
   const counters = [
     M([hc + 1.35, 2.58, Mg.z1 + 0.2], [0, 0, -0.05]),              // outside, right of DELIVERIES
-    M([Mg.table.x + 0.95, 2.55, Mg.z1 - 0.2], [0, Math.PI, 0.05]),   // inside, right of INTAKE
+    M([intakeX + (solid ? 0.95 : -0.95), solid ? 2.55 : 2.45, Mg.z1 - 0.2], [0, Math.PI, 0.05]), // inside, beside INTAKE
   ].map((m) => { const c = new THREE.Mesh(plate, countMat); c.applyMatrix4(m); c.name = 'hatch-counter'; scene.add(c); return c; });
   let shown = null;
   const shafts = buildShafts(scene); // the sun's and the moon's beams in the hall's air

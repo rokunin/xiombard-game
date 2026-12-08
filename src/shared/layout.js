@@ -53,14 +53,22 @@ export const TRUCK = {
 //   ride in on a belt through the south wall, by the south door -> lid (F) and nails (F) -> out the door to the graves.
 // The east end is the clerk's office: nails and boards are kept there.
 const STATION = { hx: 1.1, hz: 0.42, top: 0.85 }; // a table a body lies on lengthwise (along x)
+// ?bandit=solid: the slot machine as a solid coffin that closes the hatch (the first build, kept as a fallback). Read
+// from the page's address, so the host and every guest must open the game with the same flag.
+export const BANDIT_SOLID = typeof location !== 'undefined' && /[?&]bandit=solid(&|$)/.test(location.search);
 export const MORGUE = {
   x0: -13, x1: 13, z0: 6.0, z1: 12.4, h: 3.0, t: 0.12,
   door: [-3.6, -0.4], // south door (x range), wide enough to carry a coffin through, by the stock table
-  hatch: [4.6, 7.2], hatchSill: 0.9, hatchTop: 2.0, // where the loading hatch was (north wall, east end): the slot machine closes it now
-  // the slot machine (decided 2026-12-08): a coffin standing on end against the north wall where the hatch was, the hearse
-  // behind the wall feeding it. Its outline is a coffin's hexagon: half widths at the foot, the shoulder (at y sy) and
-  // the head (at the top); d: how far it stands out into the hall; back: how far its back stands out on the road side.
-  bandit: { x: 5.9, foot: 0.55, shoulder: 0.8, sy: 1.55, head: 0.5, top: 2.3, d: 0.45, back: 0.2 },
+  hatch: [4.6, 7.2], hatchSill: 0.9, hatchTop: 2.0, // the loading hatch in the north wall (east end): the slot machine's mouth
+  // the slot machine (decided 2026-12-08): a coffin cabinet on the north wall at intake, the hearse behind the wall
+  // feeding it. Its outline is a coffin's hexagon: half widths at the foot, the shoulder (at y sy) and the head (at the
+  // top); d: how far it stands out into the hall; back: how far its back stands out on the road side.
+  // 'frame' (the default since the playtest of 2026-12-08): a wide shallow cabinet built round the open hatch, the hatch
+  // its payout mouth (the hearse is seen through it), the reels over it. 'solid' (?bandit=solid, kept as a fallback): a
+  // narrow coffin on end that closes the hatch, a chute at its foot.
+  bandit: BANDIT_SOLID
+    ? { kind: 'solid', x: 5.9, foot: 0.55, shoulder: 0.8, sy: 1.55, head: 0.5, top: 2.3, d: 0.45, back: 0.2 }
+    : { kind: 'frame', x: 5.9, foot: 1.5, shoulder: 1.72, sy: 2.05, head: 1.2, top: 2.88, d: 0.22, back: 0 },
   table: { x: 5.9, z: 11.35, ...STATION },  // 1 intake table under the hatch
   desk: { x: -3.4, z: 11.35, ...STATION },  // 2 registry desk: a body on it gets its name tag written (E)
   dress: { x: -8.8, z: 11.35, ...STATION }, // 3 dressing table: a body on it is dressed in the outfit you pick (E)
@@ -151,7 +159,11 @@ export function morgueBoxes(withFurniture = true) {
   const M = MORGUE, t = M.t, out = [];
   const wallX = (z, x0, x1, y0 = 0, y1 = M.h) => out.push({ c: [(x0 + x1) / 2, (y0 + y1) / 2, z], h: [(x1 - x0) / 2, (y1 - y0) / 2, t], wall: 1 });
   const wallZ = (x, z0, z1) => out.push({ c: [x, M.h / 2, (z0 + z1) / 2], h: [t, M.h / 2, (z1 - z0) / 2], wall: 1 });
-  wallX(M.z1, M.x0, M.x1); // the north wall is whole: the slot machine stands where the hatch was
+  if (M.bandit.kind === 'solid') wallX(M.z1, M.x0, M.x1); // the solid slot machine closes the hatch: the wall is whole
+  else { // the north wall with the loading hatch (sill under it, wall over it)
+    wallX(M.z1, M.x0, M.hatch[0]); wallX(M.z1, M.hatch[1], M.x1);
+    wallX(M.z1, M.hatch[0], M.hatch[1], 0, M.hatchSill); wallX(M.z1, M.hatch[0], M.hatch[1], M.hatchTop, M.h);
+  }
   // the south wall: the door, and the belt's slot behind the stock table (wall under and over it)
   const bs = M.beltSlot;
   wallX(M.z0, M.x0, bs.x0); wallX(M.z0, bs.x0, bs.x1, 0, bs.y0); wallX(M.z0, bs.x0, bs.x1, bs.y1, M.h);
@@ -168,10 +180,16 @@ export function morgueBoxes(withFurniture = true) {
     out.push({ c: [c.x, c.hy, c.z], h: [c.hx, c.hy, c.hz] });
     for (const w of Object.values(M.windows)) out.push({ c: [w.x, w.top - 0.04, w.z + 0.2], h: [0.55, 0.04, 0.18] }); // the counters
     for (const o of M.office) out.push({ c: o.c, h: o.h });
-    // the slot machine: one box for the cabinet in the hall (as wide as its shoulders), one for its back outside
-    const B = M.bandit;
-    out.push({ c: [B.x, B.top / 2, M.z1 - t - B.d / 2], h: [B.shoulder, B.top / 2, B.d / 2] });
-    out.push({ c: [B.x, B.top / 2, M.z1 + t + B.back / 2], h: [B.shoulder, B.top / 2, B.back / 2] });
+    const B = M.bandit, zc = M.z1 - t - B.d / 2;
+    if (B.kind === 'solid') { // one box for the cabinet in the hall (as wide as its shoulders), one for its back outside
+      out.push({ c: [B.x, B.top / 2, zc], h: [B.shoulder, B.top / 2, B.d / 2] });
+      out.push({ c: [B.x, B.top / 2, M.z1 + t + B.back / 2], h: [B.shoulder, B.top / 2, B.back / 2] });
+    } else { // the cabinet round the hatch: under the sill, the two cheeks beside it, the head over it
+      const [h0, h1] = M.hatch, s0 = M.hatchSill, s1 = M.hatchTop;
+      out.push({ c: [B.x, s0 / 2, zc], h: [B.foot, s0 / 2, B.d / 2] });
+      for (const [a, b] of [[B.x - B.foot, h0], [h1, B.x + B.foot]]) out.push({ c: [(a + b) / 2, (s0 + s1) / 2, zc], h: [(b - a) / 2, (s1 - s0) / 2, B.d / 2] });
+      out.push({ c: [B.x, (s1 + B.top) / 2, zc], h: [B.shoulder, (B.top - s1) / 2, B.d / 2] });
+    }
   }
   return out;
 }

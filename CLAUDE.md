@@ -40,11 +40,16 @@ shovel, or digs while you stand at a plot to dig or fill (on a touch screen GRAB
 digger in its arc off their feet, friends too (`landWhack`). Anything thrown that hits someone knocks a digger off their
 feet (a thrown body is caught instead) and stuns a zombie or a crocodile for a few seconds — stars over the head —
 without hurting it (`checkThrown`).
-**The slot machine (decided 2026-12-08, built piece by piece):** the loading hatch is gone; a "coffin slot machine"
-(`view/bandit.js`: a coffin of dark planks and black iron on end against the north wall, three reels behind a window
-ringed with bulbs, a brass coin plate, a lever with a skull knob, a chute at its foot) stands in its place, the hearse
-feeding it from behind. Every delivery of the day is a spin: E at intake pulls the lever (`spin`), the reels always stop
-on three of a kind, and `TUNING.slotSpin` (2.4 s) later that delivery drops out of the chute onto the intake table
+**The slot machine (decided 2026-12-08, built piece by piece):** a "coffin slot machine" (`view/bandit.js`) at intake,
+the hearse feeding it from behind the north wall. Since the first playtest (2026-12-08) it is built round the open
+loading hatch (`MORGUE.bandit.kind` 'frame'): a wide, shallow coffin cabinet of dark planks and a heavy iron hexagon,
+the hatch its payout mouth (the hearse and its open side door are seen through it), three reels over it in a dark box
+ringed with bulbs, a lever with a skull knob and a brass coin plate on its right, a striped shutter on a tin roll that
+comes down while the reels turn and rolls up as the delivery lands, a tin lip from the sill onto the table. The first
+build stays as a fallback behind `?bandit=solid` (`BANDIT_SOLID` in `layout.js`; host and guests must open the same
+flag): a narrow coffin on end that closes the hatch, a chute at its foot. Every delivery of the day is a spin: E at
+intake pulls the lever (`spin`), the reels always stop on three of a kind, and `TUNING.slotSpin` (2.4 s) later that
+delivery drops onto the intake table
 (`updateSlot`). The symbols are `SLOT` in `layout.js` (wire format: body, water ghost, fire ghost, live crocodile,
 dead crocodile, white powder, chest, bag of gold), the odds `TUNING.slotWeights`; the hearse still carries the day's
 load as bodies, and a spin that comes up odd puts that thing on the table in a body's place. A symbol whose delivery is
@@ -170,7 +175,7 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 - `src/view/models.js` — every mesh model built from primitives in code (coffins, truck, headstones, trees, the shovel).
   The truck is a covered hearse (`models/truck.js`): the old pickup's cab in front of a closed coach with curtained oval
   windows, a railed roof, two rear doors (rig 5 and 6 in `paint-props.js`, kept shut) and a side door toward the morgue
-  (rig 7) that slides back along the coach while it waits behind the slot machine, opening a dark doorway onto its back.
+  (rig 7) that slides back along the coach while it waits at the hatch, opening a dark doorway seen through it.
   The coach's sides and roof are colliders in `TRUCK.boxes`; the load rides inside and leaves only through the machine.
 - New models follow one routine: screenshot the current one from fixed cameras (`view.debugCam`), turn the shots into
   concept art (front, side, rear, top and three-quarter views) with an image model, then build it in code from the sheet.
@@ -236,7 +241,7 @@ Live: https://gitgeekalban.github.io/xiombard-game/
   only stops; the first version swept the three stacked spheres and their "waists" turned jumps into shoves (do not go
   back to it). Rules: under the feet (normal more than ~60 degrees up) you stand and can jump, also on an edge;
   overhead only stops the rise (no shove from a lintel); the side only stops; the flank of an end is slid off gently
-  (never lifting, at most `GAIN` 1 m/s sideways); two slides that would send you back the way you came stop you (corners
+  (never lifting, at most `GAIN` 1 m/s sideways in a step, however many edges it meets); two slides that would send you back the way you came stop you (corners
   where wall boxes meet); resting in a crease counts as standing; a standing digger that is blocked tries the move again
   raised by up to 25 cm (`STEP_UP`), kept only if it got further the way the digger is going; a mere graze along a
   surface is not a hit (otherwise a digger hung in mid-air by a post). An overlap (a teleport, a grave filled under you)

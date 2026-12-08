@@ -333,7 +333,7 @@ vec3 indoorLight(vec3 w, vec3 N) {
 
 // The key coming in through the hall's windows: 1 where a point inside sees the sun or the moon through a pane (the
 // mullions throw their cross), so the light lies on the floor and the far wall in window-shaped patches. The door
-// is a real hole: the shadow map handles that.
+// and the hatch are real holes: the shadow map handles those.
 const int NWI = ${MORGUE.wins.length};
 const vec4 WIN[NWI] = vec4[](${MORGUE.wins.map((v) => `vec4(${v.map((n) => n.toFixed(2)).join(', ')})`).join(', ')});
 float windowSun(vec3 w, vec3 kd) {
@@ -377,9 +377,12 @@ vec3 apertureFill(vec3 w, vec3 N) {
     float facing = max(0.0, dot(N, d / r) * 0.72 + 0.28);
     g += inside * facing * (1.0 - smoothstep(0.8, 6.2, r)) / (1.0 + r2 * 0.32);
   }
-  // The open south door admits a larger area of the same sky (the north wall's old hatch is closed by the slot machine).
+  // The open south door and the north loading hatch admit larger areas of the same sky (the solid slot machine,
+  // ?bandit=solid, closes the hatch).
   vec3 d = vec3(${((MORGUE.door[0] + MORGUE.door[1]) / 2).toFixed(2)}, 1.6, ${MORGUE.z0.toFixed(2)}) - w;
-  g += max(0.0, dot(N, normalize(d + 0.001)) * 0.6 + 0.4) * 1.6 / (1.0 + dot(d,d) * 0.25);
+  g += max(0.0, dot(N, normalize(d + 0.001)) * 0.6 + 0.4) * 1.6 / (1.0 + dot(d,d) * 0.25);${MORGUE.bandit.kind === 'solid' ? '' : `
+  d = vec3(${((MORGUE.hatch[0] + MORGUE.hatch[1]) / 2).toFixed(2)}, 1.7, ${MORGUE.z1.toFixed(2)}) - w;
+  g += max(0.0, dot(N, normalize(d + 0.001)) * 0.6 + 0.4) * 1.2 / (1.0 + dot(d,d) * 0.3);`}
   return vec3(0.65, 0.34, 0.48) * g * 0.85;
 }
 // Cheap static contact/bounce occlusion under station furniture, shared by moving objects as well as the floor.

@@ -1276,9 +1276,9 @@ export class Sim {
     }
     return false;
   }
-  // ---------- the slot machine (where the hatch was) ----------
+  // ---------- the slot machine at intake (built round the hatch; ?bandit=solid: closing it) ----------
   // E pulls the lever while the hearse waits behind the wall with deliveries aboard and the intake table is clear. The
-  // three reels always stop on three of a kind; TUNING.slotSpin later that delivery drops out of the chute onto the
+  // three reels always stop on three of a kind; TUNING.slotSpin later that delivery drops out of the machine onto the
   // table: the next body from the hearse, or (by the symbol) something else in its place.
   tableClear() {
     const tb = MORGUE.table;
