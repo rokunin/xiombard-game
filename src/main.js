@@ -4,7 +4,7 @@ import { hostRoom, joinRoom, routeOf, joinLobby } from './net.js';
 import { unlockAudio, setVolume, sfx } from './audio.js';
 import { createUI } from './ui.js';
 import { touch, initTouch, isTouchDevice, canTouch, setTouchMode, goLandscape } from './touch.js';
-import { OUTFITS, RITES, CANDLES, MAX_CANDLES } from './shared/layout.js';
+import { OUTFITS, RITES, CANDLES, MAX_CANDLES, MORGUE } from './shared/layout.js';
 import { drawCharm } from './view/models/charms.js';
 import { createBots } from './sim/bots.js';
 import { warmUp } from './view/warmup.js';
@@ -420,10 +420,19 @@ function applyState(st) {
   showOver(st.over);
   const me = st.players.find((p) => p.id === myId);
   $('hint').textContent = me ? hintText(me.hint) : '';
+  view.world?.morgue?.aimBandit(me && /^E: pull the lever/.test(me.hint || '') && aimsAt(view.camera, MORGUE.bandit.x, 1.8, MORGUE.z1 - MORGUE.t - MORGUE.bandit.d));
   const grip = me ? me.grip : -1;
   $('grip').classList.toggle('show', grip >= 0);
   $('gripfill').style.width = `${Math.max(0, grip) * 100}%`;
   $('gripfill').style.background = grip < 0.3 ? '#e2584a' : '#cfe8a0';
+}
+// the camera looks toward a point (within about 50 degrees): the slot machine glows while you aim at it
+const aimDir = { x: 0, y: 0, z: 0 }; // the camera looks down its -z
+function aimsAt(cam, x, y, z) {
+  if (!cam) return false;
+  const e = cam.matrixWorld.elements; aimDir.x = -e[8]; aimDir.y = -e[9]; aimDir.z = -e[10];
+  const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z, d = Math.hypot(dx, dy, dz) || 1;
+  return (aimDir.x * dx + aimDir.y * dy + aimDir.z * dz) / d > 0.64;
 }
 // "Paused by ..." at the top of every screen while anyone has the menu open
 let pausedShown = '';

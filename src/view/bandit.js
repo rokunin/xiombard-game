@@ -175,6 +175,27 @@ const TIN = () => spec('#7a7488', { rim: 1.2 });
 
 // ?bandit=solid: a narrow coffin on end that closes the hatch, its back outside on the road side, a chute at its foot
 // whose flap swings out as the delivery drops onto the intake table.
+// The machine's outline glow when a digger aims at it to pull the lever: a gold band round the front's silhouette, from
+// `inset` inside the edge to `out` outside it (the hexagon offset along its edges' normals), hidden until lit.
+function glowRing(B, z, inset = 0.03, out = 0.06) {
+  const pts = [[-B.foot, 0], [B.foot, 0], [B.shoulder, B.sy], [B.head, B.top], [-B.head, B.top], [-B.shoulder, B.sy]];
+  const offset = (d) => pts.map((p, i) => {
+    const a = pts[(i + 5) % 6], b = pts[(i + 1) % 6];
+    const n1 = [p[1] - a[1], a[0] - p[0]], n2 = [b[1] - p[1], p[0] - b[0]]; // outward normals of the edges meeting here
+    const l1 = Math.hypot(...n1), l2 = Math.hypot(...n2);
+    const u = [n1[0] / l1, n1[1] / l1], v = [n2[0] / l2, n2[1] / l2], k = d / (1 + u[0] * v[0] + u[1] * v[1]);
+    return new THREE.Vector2(p[0] + (u[0] + v[0]) * k, p[1] + (u[1] + v[1]) * k);
+  });
+  const shape = new THREE.Shape(offset(out));
+  shape.holes.push(new THREE.Path(offset(-inset)));
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), GLOW);
+  mesh.position.set(B.x, 0, z);
+  mesh.visible = false;
+  mesh.name = 'slot-glow';
+  return mesh;
+}
+const GLOW = new THREE.MeshBasicMaterial({ color: '#ffd36a', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+
 function solidCabinet(scene, w, mats) {
   const Mg = MORGUE, B = Mg.bandit, x0 = B.x, half = halfAt(B);
   const zW = Mg.z1 - Mg.t, zF = zW - B.d; // the wall's face in the hall, the machine's front
@@ -211,7 +232,7 @@ function solidCabinet(scene, w, mats) {
   for (const s of [-1, 1]) for (const y of [WY - 0.1, WY + 0.1]) bulbs.push([x0 + s * (WHW + 0.1), y, zF - 0.065, 0.026]);
   for (const s of [-1, 1]) bulbs.push([x0 + s * (WHW + 0.2), WY + 0.06, zF - 0.07, 0.045]);
   return {
-    WY, RR, RZ: zF + RR + 0.04, bulbs,
+    WY, RR, RZ: zF + RR + 0.04, bulbs, glowZ: zF - 0.035,
     lever: [x0 - half(1.3) - 0.07, 1.3, zF + 0.16],
     // the flap swings out as the delivery drops, then falls shut (e: seconds since the lever, T: the spin)
     mouth(e, T) {
@@ -251,6 +272,11 @@ function frameCabinet(scene, w, mats) {
     w(G.box, box, M([x0, WY + s * (WHH + OH) / 2, zF - 0.008], [0, 0, 0], [OW * 2, OH - WHH, 0.016]), 0.01);
     w(G.box, box, M([x0 + s * (WHW + OW) / 2, WY, zF - 0.008], [0, 0, 0], [OW - WHW, WHH * 2, 0.016]), 0);
   }
+  // the lever stands clear of the cabinet's slanted side (it widens upward: a lever hugging it at the hub would sink
+  // its knob into the shoulder), on an iron bracket bolted to the cheek
+  const lx = x0 - B.shoulder - 0.16, lz = zF - 0.04, lin = x0 - half(1.3) + 0.02;
+  w(G.box, iron, M([(lx + lin) / 2, 1.3, lz + 0.04], [0, 0, 0], [lin - lx, 0.09, 0.08]), 0.01);
+  w(G.box, iron, M([lin - 0.02, 1.3, zF - 0.02], [0, 0, 0], [0.05, 0.22, 0.04]), 0.01);
   // the brass coin plate on the right cheek (as you face it), by the lever, its slot painted in ink
   const px = hc - hh - (half(1.3) - hh) / 2 - 0.01;
   w(G.box, BRASS(), M([px, 1.3, zF - 0.015], [0, 0, 0], [0.13, 0.34, 0.03]), 0.01);
@@ -280,8 +306,8 @@ function frameCabinet(scene, w, mats) {
   for (const y of [WY - 0.11, WY, WY + 0.11]) bulbs.push([x0 - WHW - 0.13, y, zF - 0.06, 0.03]);
   const ease = (u) => u * u * (3 - 2 * u);
   return {
-    WY, RR, RZ: zF + RR + 0.03, bulbs,
-    lever: [x0 - half(1.3) - 0.07, 1.3, zF + B.d / 2],
+    WY, RR, RZ: zF + RR + 0.03, bulbs, glowZ: zF - 0.035,
+    lever: [lx, 1.3, lz],
     // the shutter comes down in 0.3 s as the lever is pulled and rolls up over the last 0.3 s of the spin
     mouth(e, T) {
       const k = e < 0 || e >= T ? 0 : e < 0.3 ? ease(e / 0.3) : e > T - 0.3 ? ease((T - e) / 0.3) : 1;
@@ -314,7 +340,16 @@ export function buildBandit(scene, w) {
   knob.add(part(new THREE.SphereGeometry(0.05, 8, 6), mats.bone, { pos: [0, -0.06, -0.02], scale: [1, 0.7, 1], outline: 0 })); // the jaw
   for (const s of [-1, 1]) knob.add(part(new THREE.SphereGeometry(0.024, 6, 4), mats.ink, { pos: [s * 0.032, 0.005, -0.075], outline: 0 }));
   lever.add(knob);
+  const haloMat = GLOW.clone(); // drawn from inside, it rings the knob instead of washing over it
+  haloMat.side = THREE.BackSide;
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), haloMat);
+  halo.position.copy(knob.position);
+  halo.visible = false;
+  lever.add(halo);
   scene.add(lever);
+  const ring = glowRing(MORGUE.bandit, cab.glowZ);
+  scene.add(ring);
+  let glow = 0; // 0..1, eased toward the aim
   // the bulbs: one mesh, its colors written per frame (chasing while it spins, all flashing on a win)
   const bulbGeos = cab.bulbs.map(([bx, by, bz, r]) => new THREE.SphereGeometry(r, 6, 4).translate(bx, by, bz));
   const bulbGeo = mergeGeometries(bulbGeos);
@@ -346,6 +381,9 @@ export function buildBandit(scene, w) {
       for (let i = 0; i < 3; i++) from[i] = ((phi[i] % TAU) + TAU) % TAU - TAU; // in (-2pi, 0]
     },
     setDay(k) { reelMat.color.setScalar(0.72 + 0.28 * k); }, // the reels are lit from inside: a little dimmer at night
+    // the outline glow: on while this screen's digger aims at the machine and E would pull the lever
+    aim(on) { this.aimed = !!on; },
+    aimed: false,
     update(dt, time) {
       now = time;
       const T = TUNING.slotSpin, e = time - t0, spinning = e >= 0 && e < T;
@@ -361,12 +399,17 @@ export function buildBandit(scene, w) {
       const pull = e < 0 ? 0 : e < 0.15 ? e / 0.15 : e < 0.65 ? 1 - (e - 0.15) / 0.5 : 0;
       lever.rotation.x = -1.0 * Math.sin((pull * Math.PI) / 2);
       cab.mouth(e, T);
+      // the glow: fades in and out in about 0.15 s, breathing a little while on
+      glow += ((this.aimed ? 1 : 0) - glow) * Math.min(1, dt * 12);
+      ring.visible = halo.visible = glow > 0.02;
+      GLOW.opacity = haloMat.opacity = glow * (0.55 + 0.25 * Math.sin(time * 5));
       // the bulbs
       const nb = cab.bulbs.length, won = e >= T && e < T + 1.4;
       for (let i = 0; i < nb; i++) {
         let k;
         if (spinning) k = (Math.floor(time * 14) + i) % 3 === 0 ? 1 : 0.15;
         else if (won) k = Math.floor(time * 8) % 2 ? 1 : 0.2;
+        else if (this.aimed) k = 0.85 + 0.15 * Math.sin(time * 5);
         else k = 0.55 + 0.25 * Math.sin(time * 1.6 + i * 1.3);
         setBulb(i, k);
       }

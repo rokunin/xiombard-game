@@ -131,5 +131,21 @@ for (const [i, s] of SLOT.entries()) {
   check(sim.ents.filter((e) => e.kind === 'corpse').length >= aboard, 'the load lies on the verge');
 }
 
+// 7. the hearse stays at the hatch all day once it has unloaded; it drives off empty only to fetch the rest of the
+// day's load (the coach holds 6), and leaves at nightfall
+{
+  const { sim, p } = atMachine(1);
+  sim.morgueKey(p); run(sim, TUNING.slotSpin + 0.3);
+  run(sim, 12);
+  check(sim.cargoInBed().length === 0 && sim.truck.state === 'wait', `empty, nothing more to fetch: it stays (${sim.truck.state})`);
+  sim.startNight(); run(sim, 0.2);
+  check(sim.truck.state === 'leave' || sim.truck.state === 'away', `it leaves at nightfall (${sim.truck.state})`);
+  const { sim: s2 } = atMachine(8);
+  check(s2.truck.pending === 2, `6 aboard, 2 still to fetch (pending ${s2.truck.pending})`);
+  for (const e of s2.cargoInBed()) { for (const n of s2.notesOf(e)) s2.removeEnt(n); s2.removeEnt(e); }
+  run(s2, 4);
+  check(s2.truck.state === 'leave' || s2.truck.state === 'away', `emptied with 2 still to fetch: it goes for them (${s2.truck.state})`);
+}
+
 console.log(`${passed} checks passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

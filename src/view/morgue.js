@@ -430,7 +430,8 @@ export function buildMorgue(scene, batch) {
       if (text !== shown) { shown = text; paintCount(text); }
     },
     counters,
-    setSlot(slot) { bandit.set(slot); }, // the slot machine: [spin count, SLOT index, seconds since the lever]
+    setSlot(slot) { bandit.set(slot); },
+    aimBandit(on) { bandit.aim(on); }, // the machine's outline glow while this screen's digger aims at it // the slot machine: [spin count, SLOT index, seconds since the lever]
     setNoDelivery(on) { cap.material = on ? capOn : capOff; cap.position.z = capZ + (on ? 0.05 : 0); },
     // from the host's state: win = { lost: [0 shut | 1 bell rung | 2 open | 3 night, clerk 0 waiting | 1 pleased | 2 cross,
     // seconds to go], police: [...] }

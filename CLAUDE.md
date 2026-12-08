@@ -44,8 +44,13 @@ without hurting it (`checkThrown`).
 the hearse feeding it from behind the north wall. Since the first playtest (2026-12-08) it is built round the open
 loading hatch (`MORGUE.bandit.kind` 'frame'): a wide, shallow coffin cabinet of dark planks and a heavy iron hexagon,
 the hatch its payout mouth (the hearse and its open side door are seen through it), three reels over it in a dark box
-ringed with bulbs, a lever with a skull knob and a brass coin plate on its right, a striped shutter on a tin roll that
-comes down while the reels turn and rolls up as the delivery lands, a tin lip from the sill onto the table. The first
+ringed with bulbs, a lever with a skull knob on an iron bracket clear of the cabinet's slanted side (hugging it, the knob
+sank into the shoulder) and a brass coin plate on its right, a striped shutter on a tin roll that comes down while the
+reels turn and rolls up as the delivery lands (decided 2026-12-08: the hatch stays open otherwise), a tin lip from the
+sill onto the table. While you aim at it (the camera within ~50 degrees of it) and E would pull the lever, a gold band
+glows round its silhouette and a ring round the knob (`aim` in `view/bandit.js`, `aimsAt` in `main.js`). Its sounds
+are CC0 samples by Kenney (lever latch, reel ticks and clacks, the shutter's creak, a steel-drum jingle; `src/sfx`,
+`public/CREDITS.md`), the synth standing in until they decode. The first
 build stays as a fallback behind `?bandit=solid` (`BANDIT_SOLID` in `layout.js`; host and guests must open the same
 flag): a narrow coffin on end that closes the hatch, a chute at its foot. Every delivery of the day is a spin: E at
 intake pulls the lever (`spin`), the reels always stop on three of a kind, and `TUNING.slotSpin` (2.4 s) later that
@@ -125,8 +130,9 @@ Each missed item (no tag, wrong outfit, wrong or no blessing, not nailed, wrong 
 grave and scores fewer peace points. A station's first E does its job; the next E picks the body up.
 Corpses slip out of your arms when you run, a coffin is too heavy for one, players can go limp and carry each other.
 The hearse comes once a day (see the loop above); the big red NO DELIVERY button on the morgue's north wall (E, by day)
-keeps it away today and its load comes tomorrow. Between deliveries it waits far down the road, out of sight
-(`TRUCK_PARK_X`).
+keeps it away today and its load comes tomorrow. Once it has come it stays at the hatch till nightfall (decided
+2026-12-08: it is what feeds the slot machine), driving off empty only to fetch the rest of a load the coach could not
+hold; before it comes and after nightfall it waits far down the road, out of sight (`TRUCK_PARK_X`).
 By **night** zombies come (see the loop above). They step in bear traps; a zombie's hit infects with a 20% chance (only
 the bitten player sees it; what infection does next is to come, see the concept doc). When a special digs itself out, a
 fresh copy of its note lies by the grave. The crew whacks them with shovels (a click with empty hands). At dawn normals
@@ -194,7 +200,8 @@ Live: https://gitgeekalban.github.io/xiombard-game/
 - `src/chars/` + `src/view/crew.js` — **every character** (diggers, zombies, dogs, the dead). Each one is described by distance formulas in JavaScript (`human.js`, `creatures.js`), turned into a low-poly mesh once at load (`mesher.js`: surface nets, baked occlusion, two bone weights per vertex) and painted by one shader from the rest position (`material.js`: gouache, knitting, stitched patches, dirt, faces, ink hull). No model or texture files. `cast.html` shows the whole cast (`npm run build:cast`).
 - `src/shared/` — data both sides need: `crew.js` (the digging crew: looks, six-part rig, pose, ragdoll shapes), `corpses.js` (the dead: a look generated from the seed, same rig), `zombies.js` (night visitors: walkers, the knuckle-dragger, zombie dogs and six odd ones — Bloat, Longshanks, Stack, Granny, Headless, Barrel — all on the same six parts), `layout.js` (level, colliders, decor, the morgue, outfits, fence sections, traps), `rng.js`.
 - `src/shaders/` — `toon.js` (cartoon lighting + inverted-hull outlines + lantern pools), `paint-env.js` (the static yard: one painted mesh), `paint-props.js` (coffins and their lids, headstones, truck: planks, iron, carvings, nail heads and lettering as paint), `paint-plants.js` (all vegetation: one material, fifteen painted kinds, wind in the vertex shader), `sky.js` (gradient, moon, sun, stars, brushed streaks and three rows of cumulus painted on a cylinder around the viewer), `ground.js` (lawn of brushed grass clumps, clover, footpaths with pebbles and prints, rutted road with puddles, dug earth, soil walls of graves), `noise.glsl.js`.
-- `src/audio.js` — procedural WebAudio SFX, no audio files.
+- `src/audio.js` — procedural WebAudio SFX; the slot machine also plays a few CC0 samples (`src/sfx`, mono MP3s inlined
+  into the code with `?inline` so the single-file build still works; every file credited in `public/CREDITS.md`).
 - `src/ui.js` + the `.gq` styles in `index.html` — the game's interface kit (decided 2026-11-23, after the team's
   reference screenshots): dark ink panels with a thin gold frame, a hairline inside and corner marks, the menu's serif,
   cream text, gold for values. Nothing slides or pops; things appear. It holds the **task list** (top left, vertical:

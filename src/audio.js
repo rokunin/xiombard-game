@@ -1,10 +1,38 @@
-// Tiny procedural sound effects (WebAudio oscillators and noise) — no audio files.
+// Tiny procedural sound effects (WebAudio oscillators and noise), and a few CC0 samples from Kenney's packs for the slot
+// machine (src/sfx, credited in public/CREDITS.md). The samples are inlined into the code as data (?inline), so the
+// single-file build keeps working; each one decodes when the sound is unlocked and the synth stands in until it has.
+import { TUNING } from './shared/tuning.js';
+import latchUrl from './sfx/metal-latch.mp3?inline';
+import clickUrl from './sfx/metal-click.mp3?inline';
+import creakUrl from './sfx/creak3.mp3?inline';
+import tickUrl from './sfx/tick-002.mp3?inline';
+import jingleUrl from './sfx/jingle-steel10.mp3?inline';
+const SAMPLE_URLS = { latch: latchUrl, click: clickUrl, creak: creakUrl, tick: tickUrl, jingle: jingleUrl };
+const samples = {}; // name -> AudioBuffer, once decoded
 let ctx = null;
+function loadSamples() {
+  for (const [name, url] of Object.entries(SAMPLE_URLS)) {
+    if (samples[name] !== undefined) continue;
+    samples[name] = null;
+    fetch(url).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { samples[name] = buf; }).catch(() => {});
+  }
+}
+// play a sample (false if it is not decoded yet): vol, delay in seconds, rate (pitch and speed)
+function play(name, vol, delay = 0, rate = 1) {
+  const buf = samples[name];
+  if (!buf) return false;
+  const src = ctx.createBufferSource(), g = ctx.createGain();
+  src.buffer = buf; src.playbackRate.value = rate; g.gain.value = vol;
+  src.connect(g).connect(ctx.destination);
+  src.start(ctx.currentTime + delay);
+  return true;
+}
 const MUTED = new URLSearchParams(location.search).has('mute'); // ?mute: silent (scripted tests, screenshots)
 export function unlockAudio() {
   if (MUTED) return;
-  if (!ctx) ctx =new (window.AudioContext || window.webkitAudioContext)();
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (ctx.state === 'suspended') ctx.resume();
+  loadSamples();
 }
 
 function env(gain, t0, a, d, peak) {
@@ -88,15 +116,29 @@ const SOUNDS = {
   // the last seconds before sunset: a heartbeat, lub-dub: two soft, muffled low thumps, the second a little higher
   // and quieter (no click on top, so it does not read as a footstep)
   heartbeat: (v) => { tone('sine', 62, 38, 0.16, 0.5 * v); noise(0.05, 140, 0.18 * v); tone('sine', 74, 44, 0.13, 0.36 * v, 0.17); noise(0.04, 150, 0.12 * v, 0.17); },
-  // the slot machine: the lever's iron clunk with a ratchet; the reels whirring, clicking slower and slower, a clack as
-  // each one stops (at 55%, 75% and 95% of TUNING.slotSpin = 2.4 s, as the view stops them); the payout's little fanfare
-  lever: (v) => { noise(0.1, 600, 0.35 * v); tone('square', 140, 90, 0.12, 0.12 * v); for (let i = 0; i < 4; i++) tone('square', 900, 700, 0.015, 0.05 * v, 0.05 + i * 0.04); },
-  reels: (v) => {
-    const stops = [1.32, 1.8, 2.28];
-    for (let t = 0.12, gap = 0.045; t < 2.25; t += gap, gap *= 1.035) tone('square', 1500, 1300, 0.012, 0.035 * v * (1 - stops.filter((s) => s < t).length / 3), t);
-    for (const s of stops) { noise(0.06, 900, 0.3 * v, s); tone('triangle', 300, 180, 0.08, 0.18 * v, s); }
+  // the slot machine (samples, the synth while they load): the lever's iron latch, pitched down for weight, and the
+  // shutter (or the chute's flap) creaking down; the reels ticking slower and slower, an iron clack as each one stops
+  // (at 55%, 75% and 95% of TUNING.slotSpin, as the view stops them: STOPS in view/bandit.js) and the shutter creaking up
+  // over the last 0.3 s; the payout's little steel-drum fanfare
+  lever: (v) => {
+    if (play('latch', 0.9 * v, 0, 0.8)) { play('creak', 0.45 * v, 0.08, 0.9); return; }
+    noise(0.1, 600, 0.35 * v); tone('square', 140, 90, 0.12, 0.12 * v); for (let i = 0; i < 4; i++) tone('square', 900, 700, 0.015, 0.05 * v, 0.05 + i * 0.04);
   },
-  jackpot: (v) => { [784, 988, 1175, 1568].forEach((f, i) => tone('square', f, f, 0.13, 0.07 * v, i * 0.09)); [1046, 1568].forEach((f) => tone('sine', f, f, 0.6, 0.06 * v, 0.36)); },
+  reels: (v) => {
+    const T = TUNING.slotSpin, stops = [0.55, 0.75, 0.95].map((k) => k * T), real = !!samples.tick && !!samples.click;
+    for (let t = 0.12, gap = 0.045; t < stops[2] - 0.03; t += gap, gap *= 1.035) {
+      const left = 1 - stops.filter((s) => s < t).length / 3;
+      if (real) play('tick', 0.5 * v * left, t, 0.9 + Math.random() * 0.2); else tone('square', 1500, 1300, 0.012, 0.035 * v * left, t);
+    }
+    for (const [i, s] of stops.entries()) {
+      if (real) play('click', 0.8 * v, s, 0.75 + i * 0.08); else { noise(0.06, 900, 0.3 * v, s); tone('triangle', 300, 180, 0.08, 0.18 * v, s); }
+    }
+    play('creak', 0.4 * v, T - 0.3, 1.15);
+  },
+  jackpot: (v) => {
+    if (play('jingle', 0.55 * v)) return;
+    [784, 988, 1175, 1568].forEach((f, i) => tone('square', f, f, 0.13, 0.07 * v, i * 0.09)); [1046, 1568].forEach((f) => tone('sine', f, f, 0.6, 0.06 * v, 0.36));
+  },
   bury: (v) => { [523, 466, 392, 311].forEach((f, i) => tone('triangle', f, f, 0.5, 0.18 * v, i * 0.16)); },
 };
 

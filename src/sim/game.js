@@ -1573,6 +1573,7 @@ export class Sim {
       if (!this.tableClear()) return 'Clear the table first: the machine pays out onto it';
       return `E: pull the lever (${this.cargoInBed().length} to come today)`;
     }
+    if (this.truck.state === 'wait' && this.atBandit(p)) return this.truck.pending > 0 ? 'The hearse is empty: it goes back for the rest' : "The hearse is empty: that was today's last delivery";
     if (p.craft) return 'Hammer to the beat: 1-4 or Q W E R as each nail reaches the line · X: stop';
     if (this.atBench(p)) return `E: build a coffin at the workbench (${this.coffinStock} waiting for the belt)`;
     {
@@ -2451,8 +2452,9 @@ export class Sim {
         }
       }
     } else if (t.state === 'wait') {
-      // it waits until the coach is empty (at nightfall it drives off, and what is left comes back tomorrow)
-      if (this.cargoInBed().length === 0 && this.time - t.t > 3) {
+      // it stays at the hatch all day, feeding the slot machine: it drives off empty only to fetch the rest of the
+      // day's load (the coach holds 6); otherwise it leaves at nightfall (startNight), with what is still aboard dumped
+      if (this.cargoInBed().length === 0 && this.time - t.t > 3 && t.pending > 0 && !this.noDelivery && this.phase === 'day' && this.phaseT < this.dayLen - 35) {
         t.state = 'leave'; t.t = this.time;
         this.emit('sfx', { name: 'honk', pos: [x, 1.5, ROAD_Z] });
       }
